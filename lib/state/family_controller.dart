@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/calendar.dart';
@@ -133,6 +135,7 @@ class FamilyController extends ChangeNotifier {
   List<CalItem> itemsBetween(DateTime from, DateTime to) => calendarItems(
         events: _data?.events ?? const [],
         pickups: _data?.pickups ?? const [],
+        documents: _data?.vault ?? const [],
         from: from,
         to: to,
       );
@@ -203,4 +206,176 @@ class FamilyController extends ChangeNotifier {
         forIds: e.forIds,
         weekly: e.weekly,
       );
+
+  // ── Vault ────────────────────────────────────────────────────────────────
+
+  final Map<String, Uint8List> _files = {};
+
+  /// Previews and tests: put a file in the cache so no download happens.
+  @visibleForTesting
+  void cacheFile(String path, Uint8List bytes) => _files[path] = bytes;
+
+  List<VaultDoc> get vault => _data?.vault ?? const [];
+  VaultDoc? document(String id) {
+    for (final d in vault) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  bool canEditDoc(VaultDoc d) => d.createdBy == userId || (isOwner && !d.private);
+
+  /// Today's date in the family's timezone.
+  DateTime familyToday() => dayOf(familyNow());
+
+  /// Documents expiring within [days] days (or already expired), soonest first.
+  List<VaultDoc> expiringWithin(int days) {
+    final today = familyToday();
+    final list = vault.where((d) {
+      final left = d.daysLeft(today);
+      return left != null && left <= days;
+    }).toList()
+      ..sort((a, b) => a.expiresOn!.compareTo(b.expiresOn!));
+    return list;
+  }
+
+  /// VA4/VA5 — creates the document, uploads its file, then records the file on it.
+  /// If any step fails, the half-made document is removed again.
+  Future<String> addDocument({
+    required String title,
+    required VaultFolder folder,
+    String? belongsTo,
+    DateTime? expiresOn,
+    String? docNumber,
+    String? notes,
+    required bool private,
+    required bool remind,
+    required Uint8List bytes,
+    required String fileName,
+    required String mime,
+  }) async {
+    final id = await api.saveVaultDocument(
+      familyId: family.id,
+      title: title,
+      folder: folder,
+      belongsTo: belongsTo,
+      expiresOn: expiresOn == null ? null : _date(expiresOn),
+      docNumber: docNumber,
+      notes: notes,
+      private: private,
+      remind: remind,
+    );
+    final path = '${family.id}/$id/${safeFileName(fileName, mime)}';
+    try {
+      await api.uploadVaultFile(path, bytes, mime);
+      await api.attachVaultFile(id, path, mime, bytes.length, fileName);
+    } catch (_) {
+      try {
+        await api.removeVaultFile(path);
+      } catch (_) {}
+      try {
+        await api.deleteVaultDocument(id);
+      } catch (_) {}
+      rethrow;
+    }
+    _files[path] = bytes;
+    await load();
+    return id;
+  }
+
+  Future<void> updateDocument(
+    VaultDoc d, {
+    required String title,
+    required VaultFolder folder,
+    String? belongsTo,
+    DateTime? expiresOn,
+    String? docNumber,
+    String? notes,
+    required bool private,
+    required bool remind,
+  }) async {
+    await api.saveVaultDocument(
+      familyId: family.id,
+      docId: d.id,
+      title: title,
+      folder: folder,
+      belongsTo: belongsTo,
+      expiresOn: expiresOn == null ? null : _date(expiresOn),
+      docNumber: docNumber,
+      notes: notes,
+      private: private,
+      remind: remind,
+    );
+    await load();
+  }
+
+  Future<Uint8List> fileBytes(VaultDoc d) async {
+    final path = d.storagePath;
+    if (path == null) throw StateError('This document has no file');
+    final cached = _files[path];
+    if (cached != null) return cached;
+    final bytes = await api.downloadVaultFile(path);
+    if (_files.length > 12) _files.remove(_files.keys.first);
+    _files[path] = bytes;
+    return bytes;
+  }
+
+  Future<void> deleteDocument(VaultDoc d) async {
+    final path = d.storagePath;
+    if (path != null) {
+      await api.removeVaultFile(path);
+      _files.remove(path);
+    }
+    await api.deleteVaultDocument(d.id);
+    await load();
+  }
+
+  /// ST13 — removes this adult's Vault files everywhere (and family files in families they organize),
+  /// then deletes the account. The server refuses if any file would be left behind.
+  Future<void> deleteAccount() async {
+    final owned = {for (final f in _families) if (f.ownerId == userId) f.id};
+    for (final d in await api.allVisibleVaultDocs()) {
+      if (d.createdBy != userId && !(owned.contains(d.circleId) && !d.private)) continue;
+      final path = d.storagePath;
+      if (path != null) await api.removeVaultFile(path);
+      await api.deleteVaultDocument(d.id);
+    }
+    await api.deleteAccount();
+  }
+
+  static String _date(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}
+
+/// A storage-safe file name with the right extension (letters, digits, dot, dash, underscore).
+String safeFileName(String name, String mime) {
+  final ext = switch (mime) {
+    'application/pdf' => 'pdf',
+    'image/png' => 'png',
+    'image/webp' => 'webp',
+    'image/heic' => 'heic',
+    'image/heif' => 'heif',
+    _ => 'jpg',
+  };
+  final last = name.split(RegExp(r'[\\/]')).last;
+  var base = last.contains('.') ? last.substring(0, last.lastIndexOf('.')) : last;
+  base = base.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '-').replaceAll(RegExp(r'-+'), '-');
+  base = base.replaceAll(RegExp(r'^-|-$'), '');
+  if (base.isEmpty) base = 'document';
+  if (base.length > 60) base = base.substring(0, 60);
+  return '$base.$ext';
+}
+
+/// MIME type from a file name, for the types the Vault accepts (null if not accepted).
+String? vaultMime(String name) {
+  final ext = name.contains('.') ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : '';
+  return switch (ext) {
+    'pdf' => 'application/pdf',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'png' => 'image/png',
+    'webp' => 'image/webp',
+    'heic' => 'image/heic',
+    'heif' => 'image/heif',
+    _ => null,
+  };
 }

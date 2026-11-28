@@ -180,6 +180,93 @@ class FamilyEvent {
   }
 }
 
+enum VaultFolder { ids, medical, school, home, bills, warranties }
+
+extension VaultFolderLabel on VaultFolder {
+  String get label => switch (this) {
+        VaultFolder.ids => 'IDs & passports',
+        VaultFolder.medical => 'Medical',
+        VaultFolder.school => 'School',
+        VaultFolder.home => 'Home & car',
+        VaultFolder.bills => 'Bills & receipts',
+        VaultFolder.warranties => 'Warranties',
+      };
+}
+
+/// VA3 — a family document. The file lives in Storage at [storagePath].
+class VaultDoc {
+  const VaultDoc({
+    required this.id,
+    required this.circleId,
+    required this.title,
+    required this.folder,
+    this.belongsTo,
+    this.expiresOn,
+    this.docNumber,
+    this.notes,
+    this.private = false,
+    this.remind = true,
+    this.storagePath,
+    this.mimeType,
+    this.sizeBytes,
+    this.originalName,
+    this.createdBy,
+    this.createdAt,
+  });
+  final String id;
+  final String circleId;
+  final String title;
+  final VaultFolder folder;
+  final String? belongsTo;
+
+  /// Expiry date (UTC-naive midnight), if the document expires.
+  final DateTime? expiresOn;
+  final String? docNumber;
+  final String? notes;
+
+  /// Only the person who added it can see it.
+  final bool private;
+  final bool remind;
+  final String? storagePath;
+  final String? mimeType;
+  final int? sizeBytes;
+  final String? originalName;
+  final String? createdBy;
+  final DateTime? createdAt;
+
+  bool get isPdf => mimeType == 'application/pdf';
+  bool get isImage => mimeType?.startsWith('image/') ?? false;
+
+  /// Days until expiry from [today] (negative once expired), or null.
+  int? daysLeft(DateTime today) {
+    final e = expiresOn;
+    if (e == null) return null;
+    return e.difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  }
+
+  factory VaultDoc.fromRow(Map<String, dynamic> row) {
+    final exp = row['expires_on'] as String?;
+    return VaultDoc(
+      id: row['id'] as String,
+      circleId: (row['circle_id'] as String?) ?? '',
+      title: (row['title'] as String?) ?? '',
+      folder: VaultFolder.values.firstWhere((f) => f.name == row['folder'], orElse: () => VaultFolder.ids),
+      belongsTo: row['belongs_to'] as String?,
+      expiresOn: exp == null ? null : parseWall('$exp 00:00'),
+      docNumber: row['doc_number'] as String?,
+      notes: row['notes'] as String?,
+      private: row['visibility'] == 'private',
+      remind: row['remind'] != false,
+      storagePath: row['storage_path'] as String?,
+      mimeType: row['mime_type'] as String?,
+      sizeBytes: (row['size_bytes'] as num?)?.toInt(),
+      originalName: row['original_name'] as String?,
+      createdBy: row['created_by'] as String?,
+      createdAt: _date(row['created_at']),
+    );
+  }
+}
+
 /// 'YYYY-MM-DD HH24:MI' family wall time → UTC-naive DateTime (no device-timezone or DST shifts).
 DateTime? parseWall(String? text) {
   if (text == null) return null;
@@ -195,12 +282,16 @@ class FamilySnapshot {
     required this.members,
     required this.invites,
     this.events = const [],
+    this.vault = const [],
     this.clockOffset = Duration.zero,
   });
   final List<Pickup> pickups;
   final List<Member> members;
   final List<Invite> invites;
   final List<FamilyEvent> events;
+
+  /// Vault documents this adult can see in the family.
+  final List<VaultDoc> vault;
 
   /// Family wall time minus this device's wall time (0 when the phone is in the family's timezone).
   final Duration clockOffset;

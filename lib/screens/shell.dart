@@ -17,6 +17,7 @@ import 'members_screen.dart';
 import 'more_tab.dart';
 import 'notifications_screen.dart';
 import 'start_family_screen.dart';
+import 'vault_document_screen.dart';
 import 'vault_tab.dart';
 
 /// HM6 — the app frame: four tabs and the centre Famliq button.
@@ -39,7 +40,10 @@ class _MainShellState extends State<MainShell> {
   void _openNotifications() => _push(NotificationsScreen(family: f));
   void _openMembers() => _push(MembersScreen(family: f));
   void _openCalendar() => _push(CalendarScreen(family: f));
-  void _openItem(CalItem item) => _push(EventDetailScreen(family: f, item: item));
+  void _openItem(CalItem item) {
+    final doc = item.document;
+    _push(doc != null ? VaultDocumentScreen(family: f, docId: doc.id) : EventDetailScreen(family: f, item: item));
+  }
 
   Future<void> _addEvent() async {
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
@@ -164,7 +168,7 @@ class _MainShellState extends State<MainShell> {
             onOpenHome: () => setState(() => _tab = 0),
             onOpenCalendar: _openCalendar,
           ),
-          const VaultTab(),
+          VaultTab(family: f),
           MoreTab(family: f, theme: widget.theme, onOpenNotifications: _openNotifications),
         ]),
         bottomNavigationBar: FamliqNavBar(

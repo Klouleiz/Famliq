@@ -14,6 +14,11 @@ import 'package:famliq/screens/notifications_screen.dart';
 import 'package:famliq/screens/privacy_screen.dart';
 import 'package:famliq/screens/settings_screen.dart';
 import 'package:famliq/screens/shell.dart';
+import 'package:famliq/screens/vault_details_screen.dart';
+import 'package:famliq/screens/vault_document_screen.dart';
+import 'package:famliq/screens/vault_folder_screen.dart';
+import 'package:famliq/screens/vault_renewals_screen.dart';
+import 'package:famliq/data/models.dart';
 import 'package:famliq/state/app_settings.dart';
 import 'package:famliq/theme.dart';
 import 'package:flutter/material.dart';
@@ -98,4 +103,12 @@ void main() {
     final family = previewFamily(events: false);
     return shot(t, '19-calendar-nothing-planned', CalendarScreen(family: family, initialDay: DateTime.utc(2030, 1, 1)));
   });
+  testWidgets('20 vault', (t) => shot(t, '20-vault', MainShell(family: previewFamily(), theme: theme(), initialTab: 2)));
+  testWidgets('21 vault folder',
+      (t) => shot(t, '21-vault-folder', VaultFolderScreen(family: previewFamily(), folder: VaultFolder.ids)));
+  testWidgets('22 vault document', (t) => shot(t, '22-vault-document', VaultDocumentScreen(family: previewFamily(), docId: 'd1')));
+  testWidgets('23 vault details', (t) => shot(t, '23-vault-details', VaultDetailsScreen(family: previewFamily(), doc: previewFamily().document('d1'))));
+  testWidgets('24 vault renewals', (t) => shot(t, '24-vault-renewals', VaultRenewalsScreen(family: previewFamily())));
+  testWidgets('25 vault empty',
+      (t) => shot(t, '25-vault-empty', MainShell(family: previewFamily(vault: false), theme: theme(), initialTab: 2)));
 }

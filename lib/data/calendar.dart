@@ -45,6 +45,7 @@ class CalItem {
     this.forIds = const [],
     this.event,
     this.pickup,
+    this.document,
   });
   final String key;
   final String title;
@@ -60,7 +61,11 @@ class CalItem {
   final FamilyEvent? event;
   final Pickup? pickup;
 
+  /// Set for Vault renewals (an all-day item on the expiry date).
+  final VaultDoc? document;
+
   bool get isPickup => pickup != null;
+  bool get isRenewal => document != null;
 
   bool overlaps(CalItem other) =>
       !allDay && !other.allDay && start.isBefore(other.end) && other.start.isBefore(end);
@@ -79,6 +84,7 @@ List<CalItem> calendarItems({
   required List<Pickup> pickups,
   required DateTime from,
   required DateTime to,
+  List<VaultDoc> documents = const [],
 }) {
   final items = <CalItem>[];
   bool touches(DateTime s, DateTime e) => s.isBefore(to) && (e.isAfter(from) || (e.isAtSameMomentAs(s) && !s.isBefore(from)));
@@ -113,6 +119,20 @@ List<CalItem> calendarItems({
         pickup: p,
       ));
     }
+  }
+  for (final d in documents) {
+    final day = d.expiresOn;
+    if (day == null || !d.remind || day.isBefore(from) || !day.isBefore(to)) continue;
+    items.add(CalItem(
+      key: 'vault-${d.id}',
+      title: '${d.title} expires',
+      category: EventCategory.other,
+      start: day,
+      end: day.add(const Duration(hours: 23, minutes: 59)),
+      allDay: true,
+      forIds: [if (d.belongsTo != null) d.belongsTo!],
+      document: d,
+    ));
   }
   items.sort((a, b) {
     if (a.allDay != b.allDay) return a.allDay ? -1 : 1;

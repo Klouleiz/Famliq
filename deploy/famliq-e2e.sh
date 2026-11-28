@@ -230,10 +230,93 @@ else:
     s, b, _ = rpc('famliq_family_now', {'p_circle': fam}, X['tok'])
     check('family clock is hidden from outsiders', s == 200 and b is None, f'{s} {err_text(b)[:200]}')
 
+# 9. Vault: documents and files, visibility, uploads only into your own new document (skipped on older servers)
+s, b, _ = select(f'vault_documents?select=id&circle_id=eq.{fam}', O['tok'])
+if s == 404 or (s >= 400 and 'vault_documents' in err_text(b)):
+    print('SKIP  vault checks (migration 20261128000300 not applied yet)')
+else:
+    def raw(method, url, data=None, headers=None):
+        rq = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+        try:
+            with opener.open(rq, timeout=60) as r: return r.status, r.read()
+        except urllib.error.HTTPError as e: return e.code, e.read()
+    def sh(tok, ctype=None):
+        h = {'apikey': ANON, 'Authorization': f'Bearer {tok}'}
+        if ctype: h['Content-Type'] = ctype; h['x-upsert'] = 'false'
+        return h
+    PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+    def doc(tok, **kw):
+        p = {'p_circle': fam, 'p_doc': None, 'p_title': 'Emirates ID', 'p_folder': 'ids', 'p_belongs_to': None,
+             'p_expires_on': '2026-12-23', 'p_doc_number': '784-0000-0000000-0', 'p_notes': None,
+             'p_visibility': 'family', 'p_remind': True}
+        p.update(kw)
+        return rpc('save_vault_document', p, tok)
+    def obj(path): return f'{BASE}/storage/v1/object/vault/{path}'
+    def obj_auth(path): return f'{BASE}/storage/v1/object/authenticated/vault/{path}'
+
+    s, d1, _ = doc(O['tok'], p_belongs_to=M['id'])
+    check("owner: adds a family document for the member", s == 200 and isinstance(d1, str), f'{s} {err_text(d1)[:200]}')
+    p1 = f'{fam}/{d1}/front.png'
+    s, b = raw('POST', obj(p1), PNG, sh(O['tok'], 'image/png'))
+    check('owner: uploads the photo into it', s == 200, f'{s} {b[:200]!r}')
+    s, b, _ = rpc('attach_vault_file', {'p_doc': d1, 'p_path': p1, 'p_mime': 'image/png', 'p_size': len(PNG), 'p_name': 'front.png'}, O['tok'])
+    check('owner: records the file on the document', s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b = raw('GET', obj_auth(p1), None, sh(M['tok']))
+    check('member: opens the family document file', s == 200 and b == PNG, f'{s} {b[:120]!r}')
+    s, b = raw('GET', obj_auth(p1), None, sh(X['tok']))
+    check('outsider: cannot open the file', s >= 400, f'{s}')
+    s, b = raw('GET', f'{BASE}/storage/v1/object/public/vault/{p1}', None, {'apikey': ANON})
+    check('no public link to vault files', s >= 400, f'{s}')
+    s, b = raw('POST', obj(f'{fam}/{d1}/swap.png'), PNG, sh(M['tok'], 'image/png'))
+    check("member: cannot upload into the owner's document", s >= 400, f'{s}')
+    s, b = raw('POST', obj(f'{fam}/{d1}/second.png'), PNG, sh(O['tok'], 'image/png'))
+    check('a document takes one file (no second upload)', s >= 400, f'{s}')
+    s, b = raw('POST', obj(f'{fam}/not-a-doc/x.png'), PNG, sh(O['tok'], 'image/png'))
+    check('uploads must go into a real document', s >= 400, f'{s}')
+
+    s, d2, _ = doc(M['tok'], p_title='Blood test', p_folder='medical', p_visibility='private', p_expires_on=None, p_doc_number=None)
+    p2 = f'{fam}/{d2}/results.png'
+    s1, _b = raw('POST', obj(p2), PNG, sh(M['tok'], 'image/png'))
+    s2, b2, _ = rpc('attach_vault_file', {'p_doc': d2, 'p_path': p2, 'p_mime': 'image/png', 'p_size': len(PNG), 'p_name': 'results.png'}, M['tok'])
+    check('member: adds a private document with a file', s == 200 and s1 == 200 and s2 in (200, 204), f'{s} {s1} {s2} {err_text(b2)[:200]}')
+    s, b, _ = select(f'vault_documents?select=id,title&circle_id=eq.{fam}', O['tok'])
+    check("owner: doesn't see the member's private document", s == 200 and [r['id'] for r in b] == [d1], f'{s} {err_text(b)[:200]}')
+    s, b = raw('GET', obj_auth(p2), None, sh(O['tok']))
+    check("owner: can't open the member's private file", s >= 400, f'{s}')
+    s, b, _ = select(f'vault_documents?select=id,doc_number&circle_id=eq.{fam}', X['tok'])
+    check('outsider: sees no documents', s == 200 and b == [], f'{s} {err_text(b)[:200]}')
+    s, b, _ = doc(M['tok'], p_doc=d1, p_title='Hijacked')
+    check("member cannot edit the owner's document", s >= 400)
+    s, b, _ = doc(O['tok'], p_doc=d1, p_title='Emirates ID (renewed)', p_belongs_to=M['id'], p_expires_on='2029-12-23')
+    check('owner: updates the expiry', s == 200 and b == d1, f'{s} {err_text(b)[:200]}')
+    s, b, _ = doc(O['tok'], p_belongs_to=X['id'])
+    check('documents can only belong to family members', s >= 400)
+
+    s, b, _ = rpc('delete_vault_document', {'p_doc': d1}, O['tok'])
+    check('a document with its file still stored cannot be deleted', s >= 400 and 'Remove the file first' in err_text(b), f'{s} {err_text(b)[:200]}')
+    s, b = raw('DELETE', obj(p1), None, sh(M['tok']))
+    s_after, _b = raw('GET', obj_auth(p1), None, sh(O['tok']))
+    check("member cannot delete the owner's file", s_after == 200, f'{s} {s_after}')
+    s, b = raw('DELETE', obj(p1), None, sh(O['tok']))
+    check('owner: removes the file', s == 200, f'{s} {b[:200]!r}')
+    s, b, _ = rpc('delete_vault_document', {'p_doc': d1}, O['tok'])
+    check('owner: then deletes the document', s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('delete_famliq_account', {}, M['tok'])
+    check('account deletion stops while your vault files remain', s >= 400 and 'VAULT_FILES_LEFT' in err_text(b), f'{s} {err_text(b)[:200]}')
+    raw('DELETE', obj(p2), None, sh(M['tok']))
+    s, b, _ = rpc('delete_vault_document', {'p_doc': d2}, M['tok'])
+    check('member: removes their private document', s in (200, 204), f'{s} {err_text(b)[:200]}')
+
 passed = sum(results); total = len(results)
 print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
 PY
 echo "== cleaning up test accounts"
+# Vault files of test families (normally already removed by the checks above)
+for id in $(docker exec supabase-db psql -U postgres -d postgres -tAc "select c.id from public.circles c join auth.users u on u.id = c.owner_id where u.email like '%@e2e.famliq.test'"); do
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || continue
+  docker exec supabase-db psql -U supabase_admin -d postgres -qtAc "delete from storage.objects where bucket_id = 'vault' and name like '$id/%'" >/dev/null 2>&1
+  find /opt/famliq/volumes/storage -type d -path "*/vault/$id" -prune -exec rm -rf {} + 2>/dev/null
+done
 docker exec -i supabase-db psql -U postgres -d postgres -qtA <<SQL
 delete from public.circles where owner_id in (select id from auth.users where email like '%@e2e.famliq.test');
 delete from auth.users where email like '%@e2e.famliq.test';

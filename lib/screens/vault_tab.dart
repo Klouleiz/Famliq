@@ -1,71 +1,144 @@
 import 'package:flutter/material.dart';
 
+import '../data/models.dart';
+import '../state/family_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/vault_widgets.dart';
+import 'vault_add.dart';
+import 'vault_document_screen.dart';
+import 'vault_folder_screen.dart';
+import 'vault_renewals_screen.dart';
+import 'vault_search_screen.dart';
 
-/// VA1 — Vault. Not built yet: shows what's coming so the tab isn't a dead end.
+/// VA1 — Vault home · VA10 — empty state.
 class VaultTab extends StatelessWidget {
-  const VaultTab({super.key});
+  const VaultTab({super.key, required this.family});
+  final FamilyController family;
 
-  static const _folders = [
-    (Icons.verified_user_outlined, FamliqColors.accent, 'IDs & passports'),
-    (Icons.favorite_border_rounded, FamliqColors.danger, 'Medical'),
-    (Icons.school_outlined, FamliqColors.teal, 'School'),
-    (Icons.home_outlined, FamliqColors.success, 'Home & car'),
-    (Icons.receipt_long_outlined, FamliqColors.warning, 'Bills & receipts'),
-    (Icons.check_rounded, FamliqColors.info, 'Warranties'),
-  ];
+  void _push(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return PageBody(
-      padding: const EdgeInsets.fromLTRB(22, 8, 22, tabBarClearance),
-      children: [
-        const PageTitle('Vault'),
-        SoftCard(
-          color: scheme.secondaryContainer,
-          padding: const EdgeInsets.all(18),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const IconBadge(Icons.lock_outline_rounded, size: 48),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Coming soon', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text(
-                  'One private place for the family’s IDs, passports, medical records and warranties — '
-                  'with a reminder before anything expires.',
-                  style: TextStyle(fontSize: 15, height: 1.35, color: scheme.onSurfaceVariant),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: family,
+        builder: (context, _) {
+          final data = family.data;
+          final scheme = Theme.of(context).colorScheme;
+          return RefreshIndicator(
+            onRefresh: family.load,
+            child: PageBody(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, tabBarClearance),
+              children: [
+                PageTitle(
+                  'Vault',
+                  action: Row(mainAxisSize: MainAxisSize.min, children: [
+                    RoundIconButton(
+                      icon: Icons.lock_outline_rounded,
+                      tooltip: 'App lock',
+                      onPressed: () => showMessage(context, 'Face ID / fingerprint lock is coming soon.'),
+                    ),
+                    const SizedBox(width: 10),
+                    RoundIconButton(
+                      icon: Icons.add_rounded,
+                      tooltip: 'Add a document',
+                      onPressed: () => startAddDocument(context, family),
+                    ),
+                  ]),
                 ),
-              ]),
-            ),
-          ]),
-        ),
-        const GroupHeading('Folders'),
-        LayoutBuilder(builder: (context, box) {
-          final width = (box.maxWidth - 12) / 2;
-          return Wrap(spacing: 12, runSpacing: 12, children: [
-            for (final (icon, color, name) in _folders)
-              SizedBox(
-                width: width,
-                child: Opacity(
-                  opacity: 0.75,
-                  child: SoftCard(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      IconBadge(icon, color: color, size: 44),
-                      const SizedBox(height: 14),
-                      Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 2),
-                      Text('Soon', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                if (data == null)
+                  const Padding(padding: EdgeInsets.only(top: 100), child: Center(child: CircularProgressIndicator()))
+                else if (data.vault.isEmpty)
+                  ..._empty(context)
+                else ...[
+                  SoftCard(
+                    onTap: () => _push(context, VaultSearchScreen(family: family)),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                    child: Row(children: [
+                      Icon(Icons.search_rounded, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 12),
+                      Text('Search documents, e.g. “passport”',
+                          style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant)),
                     ]),
                   ),
-                ),
-              ),
-          ]);
-        }),
-      ],
+                  GroupHeading('Expiring soon',
+                      trailing: TextButton(
+                        onPressed: () => _push(context, VaultRenewalsScreen(family: family)),
+                        child: const Text('See all'),
+                      )),
+                  _expiring(context),
+                  const GroupHeading('Folders'),
+                  _folders(context, data),
+                ],
+              ],
+            ),
+          );
+        },
+      );
+
+  Widget _expiring(BuildContext context) {
+    final soon = family.expiringWithin(60);
+    if (soon.isEmpty) {
+      return const SoftCard(
+        padding: EdgeInsets.all(18),
+        child: Row(children: [
+          IconBadge(Icons.event_available_outlined, color: FamliqColors.success, size: 44),
+          SizedBox(width: 14),
+          Expanded(child: Text('Nothing expires in the next 60 days.', style: TextStyle(fontSize: 15))),
+        ]),
+      );
+    }
+    return DocList(
+      docs: soon.take(3).toList(),
+      family: family,
+      onOpen: (d) => _push(context, VaultDocumentScreen(family: family, docId: d.id)),
     );
   }
+
+  Widget _folders(BuildContext context, FamilySnapshot data) => LayoutBuilder(builder: (context, box) {
+        final width = (box.maxWidth - 14) / 2;
+        final scheme = Theme.of(context).colorScheme;
+        return Wrap(spacing: 14, runSpacing: 14, children: [
+          for (final folder in VaultFolder.values)
+            SizedBox(
+              width: width,
+              child: SoftCard(
+                onTap: () => _push(context, VaultFolderScreen(family: family, folder: folder)),
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  IconBadge(folderIcon(folder), color: folderColor(folder), size: 44),
+                  const SizedBox(height: 16),
+                  Text(folder.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Builder(builder: (_) {
+                    final n = data.vault.where((d) => d.folder == folder).length;
+                    return Text('$n ${n == 1 ? 'file' : 'files'}',
+                        style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant));
+                  }),
+                ]),
+              ),
+            ),
+        ]);
+      });
+
+  List<Widget> _empty(BuildContext context) => [
+        const SizedBox(height: 60),
+        const Center(child: IconBadge(Icons.folder_special_outlined, color: FamliqColors.muted, size: 104)),
+        const SizedBox(height: 28),
+        Text('Your family’s documents, safe',
+            textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 12),
+        Text(
+          'IDs, passports, medical and school papers — visible only to the people you choose in your family, '
+          'with a reminder before anything expires.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16, height: 1.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 26),
+        FilledButton.icon(
+          onPressed: () => startAddDocument(context, family),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add first document'),
+        ),
+      ];
 }

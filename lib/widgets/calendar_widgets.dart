@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/family_controller.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'vault_widgets.dart';
 
 IconData categoryIcon(EventCategory c) => switch (c) {
       EventCategory.family => Icons.favorite_border_rounded,
@@ -24,8 +25,11 @@ Color categoryColor(EventCategory c) => switch (c) {
       EventCategory.other => FamliqColors.muted,
     };
 
-IconData itemIcon(CalItem i) => i.isPickup ? Icons.directions_car_outlined : categoryIcon(i.category);
-Color itemColor(CalItem i) => i.isPickup ? FamliqColors.teal : categoryColor(i.category);
+IconData itemIcon(CalItem i) => i.document != null
+    ? folderIcon(i.document!.folder)
+    : (i.isPickup ? Icons.directions_car_outlined : categoryIcon(i.category));
+Color itemColor(CalItem i) =>
+    i.document != null ? FamliqColors.danger : (i.isPickup ? FamliqColors.teal : categoryColor(i.category));
 
 /// "Maya drives", "You drive", "Maya picks up".
 String? driverLine(FamilyController f, CalItem i) {
@@ -37,6 +41,7 @@ String? driverLine(FamilyController f, CalItem i) {
 }
 
 String itemSubtitle(FamilyController f, CalItem i) => [
+      if (i.document != null) 'Vault renewal${i.document!.belongsTo == null ? '' : ' · ${f.labelFor(i.document!.belongsTo!)}'}',
       if (i.location != null && i.location!.isNotEmpty) i.location!,
       if (driverLine(f, i) != null) driverLine(f, i)!,
       if (i.location == null && driverLine(f, i) == null && i.event?.weekly == true) 'Every ${weekdayLong[i.start.weekday - 1]}',

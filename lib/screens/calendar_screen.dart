@@ -8,6 +8,7 @@ import '../widgets/calendar_widgets.dart';
 import '../widgets/common.dart';
 import 'event_detail_screen.dart';
 import 'event_editor_screen.dart';
+import 'vault_document_screen.dart';
 
 enum CalView { day, week, month }
 
@@ -57,8 +58,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       });
 
   Future<void> _open(CalItem item) async {
+    final doc = item.document;
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => EventDetailScreen(family: f, item: item),
+      builder: (_) =>
+          doc != null ? VaultDocumentScreen(family: f, docId: doc.id) : EventDetailScreen(family: f, item: item),
     ));
   }
 

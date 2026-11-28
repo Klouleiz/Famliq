@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -106,6 +107,7 @@ class FamliqApi {
       _members(familyId),
       client.from('circle_invites').select().eq('circle_id', familyId).order('expires_at', ascending: false),
       _optional('famliq_events', familyId),
+      _vaultRows(familyId),
     ]);
     final clock = await _clockOffset(familyId);
     return FamilySnapshot(
@@ -113,6 +115,7 @@ class FamliqApi {
       members: results[1].map(Member.fromRow).toList(),
       invites: results[2].map(Invite.fromRow).toList(),
       events: results[3].map(FamilyEvent.fromRow).toList(),
+      vault: results[4].map(VaultDoc.fromRow).toList(),
       clockOffset: clock,
     );
   }
@@ -149,6 +152,73 @@ class FamliqApi {
 
   Future<void> deleteEvent(String eventId) async {
     await client.rpc('delete_famliq_event', params: {'p_event': eventId});
+  }
+
+  // ── Vault (VA1–VA13) ──────────────────────────────────────────────────────
+
+  Future<List<Map<String, dynamic>>> _vaultRows(String familyId) async {
+    try {
+      return await client.from('vault_documents').select().eq('circle_id', familyId).order('created_at');
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return const [];
+      rethrow;
+    }
+  }
+
+  /// Every Vault document this adult can see, in all their families (for account deletion).
+  Future<List<VaultDoc>> allVisibleVaultDocs() async {
+    try {
+      final rows = await client.from('vault_documents').select();
+      return rows.map(VaultDoc.fromRow).toList();
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return const [];
+      rethrow;
+    }
+  }
+
+  Future<String> saveVaultDocument({
+    required String familyId,
+    String? docId,
+    required String title,
+    required VaultFolder folder,
+    String? belongsTo,
+    String? expiresOn,
+    String? docNumber,
+    String? notes,
+    required bool private,
+    required bool remind,
+  }) async =>
+      await client.rpc('save_vault_document', params: {
+        'p_circle': familyId,
+        'p_doc': docId,
+        'p_title': title.trim(),
+        'p_folder': folder.name,
+        'p_belongs_to': belongsTo,
+        'p_expires_on': expiresOn,
+        'p_doc_number': docNumber?.trim(),
+        'p_notes': notes?.trim(),
+        'p_visibility': private ? 'private' : 'family',
+        'p_remind': remind,
+      }) as String;
+
+  Future<void> uploadVaultFile(String path, Uint8List bytes, String mime) async {
+    await client.storage.from('vault').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime, upsert: false));
+  }
+
+  Future<void> attachVaultFile(String docId, String path, String mime, int size, String name) async {
+    await client.rpc('attach_vault_file',
+        params: {'p_doc': docId, 'p_path': path, 'p_mime': mime, 'p_size': size, 'p_name': name});
+  }
+
+  Future<Uint8List> downloadVaultFile(String path) => client.storage.from('vault').download(path);
+
+  /// Removes the stored file; the server refuses to delete a document whose file is still there.
+  Future<void> removeVaultFile(String path) async {
+    await client.storage.from('vault').remove([path]);
+  }
+
+  Future<void> deleteVaultDocument(String docId) async {
+    await client.rpc('delete_vault_document', params: {'p_doc': docId});
   }
 
   /// Rows from a newer server function, or none when the server doesn't have it yet.
@@ -249,10 +319,33 @@ String friendlyError(Object error) {
     if (message.contains('Enter a name')) return 'Enter a name between 1 and 40 characters.';
     if (message.contains('Too many messages')) return 'Thanks! You’ve sent a lot today — try again in an hour.';
     if (message.contains('Write between')) return 'Write a message (up to 2,000 characters).';
+    if (message.contains('VAULT_FILES_LEFT')) {
+      return 'Someone in a family you organize still has private Vault files. Ask them to remove them, then try again.';
+    }
+    if (message.contains('Remove the file first')) return 'Couldn’t remove the file. Try again.';
+    if (message.contains('Use a photo or a PDF') || message.contains('mime type')) return 'Use a photo or a PDF.';
+    if (message.contains('Files can be up to') || message.contains('maximum allowed size') || message.contains('too large')) {
+      return 'Files can be up to 20 MB.';
+    }
+    if (message.contains('Only the person who added this document')) {
+      return 'Only the person who added this document or the organizer can change it.';
+    }
     if (message.contains('Only the person who added this event')) {
       return 'Only the person who added this event or the organizer can change it.';
     }
     return message;
+  }
+  if (error is StorageException) {
+    final message = error.message.toLowerCase();
+    if (error.statusCode == '413' || message.contains('size') || message.contains('too large')) {
+      return 'Files can be up to 20 MB.';
+    }
+    if (message.contains('mime')) return 'Use a photo or a PDF.';
+    if (error.statusCode == '403' || message.contains('row-level security') || message.contains('unauthorized')) {
+      return 'You don’t have access to this file.';
+    }
+    if (message.contains('not found')) return 'This file is no longer available.';
+    return 'Couldn’t transfer the file. Check your connection and try again.';
   }
   return 'Something went wrong. Check your connection and try again.';
 }

@@ -182,7 +182,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
 
   Future<void> _delete() async {
     final navigator = Navigator.of(context);
-    final ok = await guarded(context, setBusy: (b) => setState(() => _busy = b), widget.family.api.deleteAccount);
+    final ok = await guarded(context, setBusy: (b) => setState(() => _busy = b), widget.family.deleteAccount);
     if (ok) navigator.popUntil((r) => r.isFirst);
   }
 
@@ -215,6 +215,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
               point(Icons.home_outlined,
                   'You organize ${owned.join(', ')}. ${owned.length == 1 ? 'It is' : 'They are'} deleted for everyone, with all pickups and invitations.'),
             point(Icons.directions_car_outlined, 'Pickups assigned to you in other families are removed.'),
+            point(Icons.folder_off_outlined, 'Vault documents you added are deleted, files included.'),
           ]),
         ),
         const SizedBox(height: 22),
