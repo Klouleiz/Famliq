@@ -381,7 +381,7 @@ class _PayItemEditorState extends State<PayItemEditor> {
     final dateRow = MenuRow(
       icon: Icons.calendar_today_outlined,
       color: FamliqColors.info,
-      title: switch (kind) { PayKind.once => 'Due', PayKind.plan => 'Next payment', PayKind.bill => 'Next due' },
+      title: kind == PayKind.once ? 'Due' : 'Starts',
       value: kind == PayKind.bill && _every == 1
           ? '${dayMonth(_start)} · ${ordinal(_start.day)}'
           : dayMonthYear(_start),
@@ -422,9 +422,20 @@ class _PayItemEditorState extends State<PayItemEditor> {
     ];
 
     final total = parseMoney(_total.text), already = parseMoney(_already.text) ?? 0, monthly = parseMoney(_amount.text);
-    final preview = kind == PayKind.plan && total != null && monthly != null && monthly > 0 && already < total
-        ? planPreview(total: total, alreadyPaid: already, monthly: monthly, first: _start)
-        : null;
+    ({int left, DateTime? last})? preview;
+    if (kind == PayKind.plan && total != null && monthly != null && monthly > 0 && already < total) {
+      if (it == null) {
+        preview = planPreview(total: total, alreadyPaid: already, monthly: monthly, first: _start);
+      } else {
+        // Editing: count the payments already marked too.
+        final p = planProgress(
+          PayItem(id: it!.id, kind: kind, title: '', category: _category, amount: monthly, total: total,
+              alreadyPaid: already, startOn: _start),
+          f.recordsOf(it!.id),
+        );
+        preview = p.done ? null : (left: p.leftCount, last: p.lastDue);
+      }
+    }
 
     return Scaffold(
       appBar: SubPageBar(
@@ -489,7 +500,7 @@ class _PayItemEditorState extends State<PayItemEditor> {
           Row(children: [money2('Each month', _amount), const SizedBox(width: 12), const Spacer()]),
           const SizedBox(height: 14),
           MenuGroup(children: [dateRow]),
-          if (preview != null && preview.last != null) ...[
+          if (preview != null && preview.last != null && preview.left > 0) ...[
             const SizedBox(height: 12),
             SoftCard(
               color: FamliqColors.success.withValues(alpha: 0.08),
@@ -532,7 +543,7 @@ class _PayItemEditorState extends State<PayItemEditor> {
               icon: Icons.tune_rounded,
               color: FamliqColors.warning,
               title: 'Amount changes',
-              subtitle: 'Confirm it when you mark it paid',
+              subtitle: 'Confirm when paid',
               trailing: Switch(value: _changes, onChanged: _busy ? null : (v) => setState(() => _changes = v)),
             ),
             dateRow,

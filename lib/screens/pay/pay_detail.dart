@@ -294,7 +294,7 @@ Widget _detailsGroup(BuildContext context, FamilyController f, PayItem item, {bo
       icon: Icons.notifications_none_rounded,
       color: FamliqColors.accent,
       title: 'Remind',
-      subtitle: item.autoPay ? 'Not needed — it’s automatic' : '${remindLabel(remind)} · on Home and Notifications',
+      subtitle: item.autoPay ? 'Not needed — it’s automatic' : remindLabel(remind),
     ),
     if ((item.reference ?? '').isNotEmpty)
       MenuRow(icon: Icons.receipt_long_outlined, color: FamliqColors.muted, title: 'Account', subtitle: item.reference),
@@ -506,7 +506,7 @@ class PaymentDetailScreen extends StatelessWidget {
               Center(child: IconBadge(payIcon(item.category), color: color, size: 76)),
               const SizedBox(height: 12),
               Text(
-                [item.title, if (item.category.label.toLowerCase() != item.title.toLowerCase()) item.category.label.toLowerCase()]
+                [item.title, if (!item.title.toLowerCase().contains(item.category.label.toLowerCase())) item.category.label.toLowerCase()]
                     .join(' · '),
                 textAlign: TextAlign.center,
                 maxLines: 2,

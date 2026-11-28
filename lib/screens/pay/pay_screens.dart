@@ -687,7 +687,7 @@ class _PaySettingsScreenState extends State<PaySettingsScreen> {
                 MenuRow(
                   icon: Icons.notifications_none_rounded,
                   color: FamliqColors.accent,
-                  title: 'Default reminder',
+                  title: 'Reminder',
                   value: remindLabel(s.remindDays),
                   onTap: !owner
                       ? null
@@ -700,7 +700,7 @@ class _PaySettingsScreenState extends State<PaySettingsScreen> {
                 MenuRow(
                   icon: Icons.schedule_rounded,
                   color: FamliqColors.warning,
-                  title: 'Reminder time',
+                  title: 'Remind at',
                   value: _time(s.remindTime),
                   onTap: !owner
                       ? null
@@ -731,14 +731,16 @@ class _PaySettingsScreenState extends State<PaySettingsScreen> {
                     color: personColor(f, m.userId),
                     title: m.userId == f.userId ? 'Me' : f.nameFor(m.userId),
                     subtitle: m.userId == f.family.ownerId ? 'Organizer' : 'Adult',
-                    trailing: Switch(
-                      value: m.userId == f.family.ownerId || !s.hiddenFrom.contains(m.userId),
-                      onChanged: !owner || m.userId == f.family.ownerId
-                          ? null
-                          : (on) => _save(_with(hiddenFrom: on
-                              ? [for (final id in s.hiddenFrom) if (id != m.userId) id]
-                              : [...s.hiddenFrom, m.userId])),
-                    ),
+                    trailing: m.userId == f.family.ownerId
+                        ? Text('Always', style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant))
+                        : Switch(
+                            value: !s.hiddenFrom.contains(m.userId),
+                            onChanged: !owner
+                                ? null
+                                : (on) => _save(_with(hiddenFrom: on
+                                    ? [for (final id in s.hiddenFrom) if (id != m.userId) id]
+                                    : [...s.hiddenFrom, m.userId])),
+                          ),
                   ),
               ]),
               Padding(
@@ -757,8 +759,8 @@ class _PaySettingsScreenState extends State<PaySettingsScreen> {
                   builder: (context, hide, _) => MenuRow(
                     icon: Icons.lock_outline_rounded,
                     color: FamliqColors.muted,
-                    title: 'Hide amounts on Home',
-                    subtitle: 'Show only due dates · this phone',
+                    title: 'Hide amounts',
+                    subtitle: 'On Home · this phone only',
                     trailing: Switch(value: hide, onChanged: (v) => PayPrefs.set(v)),
                   ),
                 ),
