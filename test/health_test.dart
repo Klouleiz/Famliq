@@ -79,7 +79,7 @@ void main() {
     await tester.pumpWidget(app(HealthHomeScreen(family: previewFamily())));
     await tester.pump();
     expect(find.text('Today’s medicines'), findsOneWidget);
-    expect(find.text('Rounza'), findsOneWidget);
+    expect(find.text('Rounza', skipOffstage: false), findsOneWidget);
     expect(find.text('Given'), findsOneWidget);
   });
 

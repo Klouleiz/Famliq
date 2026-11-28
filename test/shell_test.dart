@@ -41,7 +41,7 @@ void main() {
     expect(find.text('Needs your answer'), findsOneWidget);
     await tester.tap(find.text('Family').last);
     await tester.pump();
-    expect(find.text('Together'), findsOneWidget);
+    expect(find.text('Together', skipOffstage: false), findsOneWidget);
     await tester.tap(find.text('Vault').last);
     await tester.pump();
     expect(find.text('Folders'), findsOneWidget);
