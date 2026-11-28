@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -14,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -43,10 +46,24 @@ jobs:
       - name: Build release APK
         run: |
           KEY="$(curl -fsS "$FAMLIQ_URL/famliq-public.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["supabase_anon_key"])')"
-          flutter build apk --release \
+          flutter build apk --release --split-per-abi \
             --dart-define=SUPABASE_URL="$FAMLIQ_URL" \
             --dart-define=SUPABASE_ANON_KEY="$KEY"
-          cp build/app/outputs/flutter-apk/app-release.apk Famliq.apk
+          # arm64 covers every current Samsung Galaxy phone and keeps the download small.
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Famliq.apk
+          ls -la build/app/outputs/flutter-apk/
+          AAPT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt"
+          "$AAPT" dump badging Famliq.apk | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)"
+
+      - name: Publish APK to the apk branch
+        run: |
+          mkdir -p /tmp/apk && cp Famliq.apk /tmp/apk/ && cd /tmp/apk
+          git init -q -b apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Famliq.apk
+          git commit -qm "Famliq APK from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" apk
 
       - uses: actions/upload-artifact@v4
         with:
