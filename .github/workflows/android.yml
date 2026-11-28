@@ -45,11 +45,13 @@ jobs:
               f, s = kts, kts.read_text()
               block = """    signingConfigs {
                   create("famliq") {
-                      val props = java.util.Properties().apply { load(rootProject.file("../android-signing/key.properties").inputStream()) }
-                      storeFile = rootProject.file("../android-signing/" + props.getProperty("storeFile"))
-                      storePassword = props.getProperty("storePassword")
-                      keyAlias = props.getProperty("keyAlias")
-                      keyPassword = props.getProperty("keyPassword")
+                      val p = rootProject.file("../android-signing/key.properties").readLines()
+                          .filter { it.contains("=") }
+                          .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
+                      storeFile = rootProject.file("../android-signing/" + p.getValue("storeFile"))
+                      storePassword = p.getValue("storePassword")
+                      keyAlias = p.getValue("keyAlias")
+                      keyPassword = p.getValue("keyPassword")
                   }
               }
 
