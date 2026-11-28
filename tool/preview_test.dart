@@ -17,6 +17,7 @@ import 'package:famliq/screens/shell.dart';
 import 'package:famliq/state/app_settings.dart';
 import 'package:famliq/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,6 +45,8 @@ Future<void> _loadFonts() async {
 void main() {
   Future<void> shot(WidgetTester tester, String name, Widget home, {Brightness brightness = Brightness.light}) async {
     await tester.runAsync(_loadFonts);
+    debugDisableShadows = false; // draw real shadows instead of the test outline
+    addTearDown(() => debugDisableShadows = true);
     tester.view.physicalSize = const Size(780, 1688);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
