@@ -69,18 +69,22 @@ class CalItemRow extends StatelessWidget {
             padding: const EdgeInsets.only(top: 16),
             child: item.allDay
                 ? Text('All day', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant))
-                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Text(start.first, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                      if (clash) ...[
-                        const SizedBox(width: 4),
-                        Container(width: 7, height: 7,
-                            decoration: const BoxDecoration(color: FamliqColors.danger, shape: BoxShape.circle)),
-                      ],
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(start.first, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                        if (clash) ...[
+                          const SizedBox(width: 4),
+                          Container(width: 7, height: 7,
+                              decoration: const BoxDecoration(color: FamliqColors.danger, shape: BoxShape.circle)),
+                        ],
+                      ]),
+                      Text(item.isPickup ? start.last : clock(item.end).split(' ').first,
+                          style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                     ]),
-                    Text(item.isPickup ? start.last : clock(item.end).split(' ').first,
-                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
-                  ]),
+                  ),
           ),
         ),
         Expanded(

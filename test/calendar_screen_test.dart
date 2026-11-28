@@ -9,7 +9,8 @@ import 'support/preview_data.dart';
 Widget app(Widget home) => MaterialApp(theme: famliqTheme(Brightness.light, webFonts: false), home: home);
 
 void phone(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1170, 2532);
+  // Tall screen: the test font draws every letter as a wide block, so lists run longer than on a phone.
+  tester.view.physicalSize = const Size(1170, 7500);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 }

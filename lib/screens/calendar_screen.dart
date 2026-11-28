@@ -120,24 +120,36 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final scheme = Theme.of(context).colorScheme;
     final title = _view == CalView.month ? '${monthNames[_day.month - 1]} ${_day.year}' : monthNames[_day.month - 1];
     final today = _today;
-    return Row(children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontSize: 30)),
-      ),
-      if (!sameDate(_day, today))
-        TextButton(onPressed: () => setState(() => _day = today), child: const Text('Today'))
-      else
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Text.rich(TextSpan(children: [
-            TextSpan(text: '${weekdayShort[today.weekday - 1]} ${today.day} · ',
-                style: TextStyle(color: scheme.onSurfaceVariant)),
-            TextSpan(text: 'Today', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
-          ])),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(title, maxLines: 1, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontSize: 30)),
+          ),
         ),
-      RoundIconButton(icon: Icons.chevron_left_rounded, tooltip: 'Previous', onPressed: () => _shift(-1)),
-      const SizedBox(width: 8),
-      RoundIconButton(icon: Icons.chevron_right_rounded, tooltip: 'Next', onPressed: () => _shift(1)),
+        const SizedBox(width: 8),
+        RoundIconButton(icon: Icons.chevron_left_rounded, tooltip: 'Previous', onPressed: () => _shift(-1)),
+        const SizedBox(width: 8),
+        RoundIconButton(icon: Icons.chevron_right_rounded, tooltip: 'Next', onPressed: () => _shift(1)),
+      ]),
+      const SizedBox(height: 2),
+      if (sameDate(_day, today))
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: 'Today', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
+            TextSpan(text: ' · ${longDay(today)}', style: TextStyle(color: scheme.onSurfaceVariant)),
+          ])),
+        )
+      else
+        TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 36)),
+          onPressed: () => setState(() => _day = today),
+          icon: const Icon(Icons.undo_rounded, size: 18),
+          label: Text('Back to today · ${weekdayShort[today.weekday - 1]} ${today.day}'),
+        ),
     ]);
   }
 
