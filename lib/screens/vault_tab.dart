@@ -57,8 +57,12 @@ class VaultTab extends StatelessWidget {
                     child: Row(children: [
                       Icon(Icons.search_rounded, color: scheme.onSurfaceVariant),
                       const SizedBox(width: 12),
-                      Text('Search documents, e.g. “passport”',
-                          style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant)),
+                      Expanded(
+                        child: Text('Search documents, e.g. “passport”',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant)),
+                      ),
                     ]),
                   ),
                   GroupHeading('Expiring soon',

@@ -187,9 +187,9 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
               const SizedBox(height: 26),
               if (mine)
                 Row(children: [
-                  Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _respond(p!, false), child: const Text('Decline'))),
+                  Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _respond(p, false), child: const Text('Decline'))),
                   const SizedBox(width: 10),
-                  Expanded(child: FilledButton(onPressed: _busy ? null : () => _respond(p!, true), child: const Text('Accept'))),
+                  Expanded(child: FilledButton(onPressed: _busy ? null : () => _respond(p, true), child: const Text('Accept'))),
                 ])
               else
                 Row(children: [
