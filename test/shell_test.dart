@@ -38,7 +38,8 @@ void main() {
     phone(tester);
     await tester.pumpWidget(app(MainShell(family: previewFamily(), theme: ThemeController())));
     await tester.pump();
-    expect(find.text('Needs your answer'), findsOneWidget);
+    expect(find.textContaining('needs you'), findsOneWidget);
+    expect(find.text('Pay tracker'), findsOneWidget);
     await tester.tap(find.text('Family').last);
     await tester.pump();
     expect(find.text('Together', skipOffstage: false), findsOneWidget);
