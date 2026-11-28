@@ -119,11 +119,97 @@ class Pickup {
       );
 }
 
+enum EventCategory { family, school, sports, health, work, other }
+
+extension EventCategoryLabel on EventCategory {
+  String get label => switch (this) {
+        EventCategory.family => 'Family',
+        EventCategory.school => 'School',
+        EventCategory.sports => 'Sports',
+        EventCategory.health => 'Health',
+        EventCategory.work => 'Work',
+        EventCategory.other => 'Other',
+      };
+}
+
+/// CA3/CA4 — a shared family event. Times are family wall time, held as UTC-naive DateTimes.
+class FamilyEvent {
+  const FamilyEvent({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.start,
+    required this.end,
+    this.allDay = false,
+    this.location,
+    this.notes,
+    this.driverId,
+    this.forIds = const [],
+    this.weekly = false,
+    this.createdBy,
+  });
+  final String id;
+  final String title;
+  final EventCategory category;
+  final DateTime start;
+  final DateTime end;
+  final bool allDay;
+  final String? location;
+  final String? notes;
+  final String? driverId;
+  final List<String> forIds;
+  final bool weekly;
+  final String? createdBy;
+
+  factory FamilyEvent.fromRow(Map<String, dynamic> row) {
+    final start = parseWall(row['local_start'] as String?) ?? DateTime.utc(2000);
+    return FamilyEvent(
+      id: row['id'] as String,
+      title: (row['title'] as String?) ?? '',
+      category: EventCategory.values.firstWhere((c) => c.name == row['category'], orElse: () => EventCategory.other),
+      start: start,
+      end: parseWall(row['local_end'] as String?) ?? start,
+      allDay: row['all_day'] == true,
+      location: row['location'] as String?,
+      notes: row['notes'] as String?,
+      driverId: row['driver_id'] as String?,
+      forIds: ((row['for_ids'] as List?) ?? const []).cast<String>(),
+      weekly: row['repeat'] == 'weekly',
+      createdBy: row['created_by'] as String?,
+    );
+  }
+}
+
+/// 'YYYY-MM-DD HH24:MI' family wall time → UTC-naive DateTime (no device-timezone or DST shifts).
+DateTime? parseWall(String? text) {
+  if (text == null) return null;
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})').firstMatch(text);
+  if (m == null) return null;
+  int g(int i) => int.parse(m.group(i)!);
+  return DateTime.utc(g(1), g(2), g(3), g(4), g(5));
+}
+
 class FamilySnapshot {
-  const FamilySnapshot({required this.pickups, required this.members, required this.invites});
+  const FamilySnapshot({
+    required this.pickups,
+    required this.members,
+    required this.invites,
+    this.events = const [],
+    this.clockOffset = Duration.zero,
+  });
   final List<Pickup> pickups;
   final List<Member> members;
   final List<Invite> invites;
+  final List<FamilyEvent> events;
+
+  /// Family wall time minus this device's wall time (0 when the phone is in the family's timezone).
+  final Duration clockOffset;
+
+  /// The family's current wall time as a UTC-naive DateTime.
+  DateTime familyNow([DateTime? deviceNow]) {
+    final n = deviceNow ?? DateTime.now();
+    return DateTime.utc(n.year, n.month, n.day, n.hour, n.minute, n.second).add(clockOffset);
+  }
 
   Member? member(String userId) {
     for (final m in members) {

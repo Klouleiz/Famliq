@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/calendar.dart';
 import '../data/famliq_api.dart';
 import '../data/models.dart';
 
@@ -116,4 +117,90 @@ class FamilyController extends ChangeNotifier {
     await api.revokeInvite(invite.id);
     await load();
   }
+
+  // ── Calendar ──────────────────────────────────────────────────────────────
+
+  /// The family's current wall time (UTC-naive).
+  DateTime familyNow() {
+    final d = _data;
+    if (d != null) return d.familyNow();
+    final n = DateTime.now();
+    return DateTime.utc(n.year, n.month, n.day, n.hour, n.minute);
+  }
+
+  List<String> get memberIds => [for (final m in _data?.members ?? const <Member>[]) m.userId];
+
+  List<CalItem> itemsBetween(DateTime from, DateTime to) => calendarItems(
+        events: _data?.events ?? const [],
+        pickups: _data?.pickups ?? const [],
+        from: from,
+        to: to,
+      );
+
+  List<CalItem> itemsOn(DateTime day) {
+    final d = dayOf(day);
+    return itemsBetween(d, d.add(const Duration(days: 1)));
+  }
+
+  /// Next things on the calendar from now (for Home's "Coming up").
+  List<CalItem> upcoming({int count = 3, int days = 14}) {
+    final now = familyNow();
+    return itemsBetween(dayOf(now), dayOf(now).add(Duration(days: days)))
+        .where((i) => i.allDay ? !i.end.isBefore(dayOf(now)) : i.end.isAfter(now))
+        .take(count)
+        .toList();
+  }
+
+  bool canEdit(FamilyEvent e) => isOwner || e.createdBy == userId;
+
+  Future<String> saveEvent({
+    String? eventId,
+    required String title,
+    required EventCategory category,
+    required DateTime start,
+    required DateTime end,
+    required bool allDay,
+    String? location,
+    String? notes,
+    String? driverId,
+    List<String> forIds = const [],
+    required bool weekly,
+  }) async {
+    final id = await api.saveEvent(
+      familyId: family.id,
+      eventId: eventId,
+      title: title,
+      category: category,
+      localStart: wallParam(start),
+      localEnd: wallParam(end),
+      allDay: allDay,
+      location: location,
+      notes: notes,
+      driverId: driverId,
+      forIds: forIds,
+      weekly: weekly,
+    );
+    await load();
+    return id;
+  }
+
+  Future<void> deleteEvent(FamilyEvent e) async {
+    await api.deleteEvent(e.id);
+    await load();
+  }
+
+  /// Changes only the driver of an event (CA5 fix).
+  Future<void> setDriver(FamilyEvent e, String? driverId) => saveEvent(
+        eventId: e.id,
+        title: e.title,
+        category: e.category,
+        start: e.start,
+        end: e.end,
+        allDay: e.allDay,
+        location: e.location,
+        notes: e.notes,
+        driverId: driverId,
+        forIds: e.forIds,
+        weekly: e.weekly,
+      );
 }

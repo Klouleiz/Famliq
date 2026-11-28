@@ -189,6 +189,47 @@ else:
     s, b, _ = rpc('famliq_members', {'p_circle': fam}, O['tok'])
     check("another account's deletion leaves the family intact", s == 200 and len(b) == 2, f'{s} {err_text(b)[:200]}')
 
+# 8. Calendar: shared family events in family time (skipped on older servers)
+s, b, _ = rpc('famliq_events', {'p_circle': fam}, O['tok'])
+if s == 404 or ('famliq_events' in err_text(b) and s >= 400):
+    print('SKIP  calendar checks (migration 20261128000200 not applied yet)')
+else:
+    def ev(tok, **kw):
+        p = {'p_circle': fam, 'p_event': None, 'p_title': 'Football practice', 'p_category': 'sports',
+             'p_local_start': '2026-12-03T16:30:00', 'p_local_end': '2026-12-03T18:00:00', 'p_all_day': False,
+             'p_location': 'Al Majaz Park', 'p_notes': 'Blue kit', 'p_driver': None, 'p_for': [], 'p_repeat': 'weekly'}
+        p.update(kw)
+        return rpc('save_famliq_event', p, tok)
+    s, e1, _ = ev(M['tok'], p_driver=M['id'], p_for=[O['id']])
+    check('member: adds a weekly event for the owner, driving', s == 200 and isinstance(e1, str), f'{s} {err_text(e1)[:200]}')
+    s, b, _ = rpc('famliq_events', {'p_circle': fam}, O['tok'])
+    row = b[0] if s == 200 and b else {}
+    check('owner: sees it at 16:30–18:00 family time', row.get('local_start') == '2026-12-03 16:30' and row.get('local_end') == '2026-12-03 18:00' and row.get('repeat') == 'weekly' and row.get('driver_id') == M['id'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('famliq_events', {'p_circle': fam}, X['tok'])
+    check('outsider: sees no events', s == 200 and b == [], f'{s} {err_text(b)[:200]}')
+    s, b, _ = ev(X['tok'])
+    check('outsider: cannot add events to the family', s >= 400)
+    s, b, _ = ev(M['tok'], p_driver=O['id'], p_local_end='2026-12-03T15:00:00')
+    check('event must end after it starts', s >= 400 and 'end after' in err_text(b), f'{s} {err_text(b)[:200]}')
+    s, b, _ = ev(M['tok'], p_category='party')
+    check('unknown category is rejected', s >= 400)
+    s, e2, _ = ev(O['tok'], p_title='Dentist', p_category='health', p_repeat='none', p_driver=O['id'])
+    check('owner: adds an event', s == 200 and isinstance(e2, str), f'{s} {err_text(e2)[:200]}')
+    s, b, _ = ev(M['tok'], p_event=e2, p_title='Hijacked')
+    check("member cannot edit the owner's event", s >= 400)
+    s, b, _ = ev(O['tok'], p_event=e1, p_driver=O['id'], p_title='Football practice (moved)')
+    check("owner can edit a member's event (change driver)", s == 200 and b == e1, f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('delete_famliq_event', {'p_event': e2}, M['tok'])
+    check("member cannot delete the owner's event", s >= 400)
+    s, b, _ = rpc('delete_famliq_event', {'p_event': e1}, M['tok'])
+    check('member deletes the event they added', s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('famliq_events', {'p_circle': fam}, M['tok'])
+    check('one event left', s == 200 and len(b) == 1 and b[0].get('title') == 'Dentist', f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('famliq_family_now', {'p_circle': fam}, M['tok'])
+    check('family clock is readable by members', s == 200 and isinstance(b, str) and len(b) == 19, f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('famliq_family_now', {'p_circle': fam}, X['tok'])
+    check('family clock is hidden from outsiders', s == 200 and b is None, f'{s} {err_text(b)[:200]}')
+
 passed = sum(results); total = len(results)
 print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
 PY

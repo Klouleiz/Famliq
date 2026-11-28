@@ -9,10 +9,17 @@ import '../widgets/invite_flow.dart';
 
 /// FA1 — Family: everyone at a glance, then the things you do together.
 class FamilyTab extends StatelessWidget {
-  const FamilyTab({super.key, required this.family, required this.onOpenMembers, required this.onOpenHome});
+  const FamilyTab({
+    super.key,
+    required this.family,
+    required this.onOpenMembers,
+    required this.onOpenHome,
+    required this.onOpenCalendar,
+  });
   final FamilyController family;
   final VoidCallback onOpenMembers;
   final VoidCallback onOpenHome;
+  final VoidCallback onOpenCalendar;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -46,12 +53,12 @@ class FamilyTab extends StatelessWidget {
                       subtitle: _pickupSummary(data),
                       onTap: onOpenHome,
                     ),
-                    const MenuRow(
+                    MenuRow(
                       icon: Icons.calendar_month_outlined,
                       color: FamliqColors.info,
                       title: 'Family calendar',
-                      subtitle: 'Events, school and activities',
-                      trailing: SoonPill(),
+                      subtitle: _weekSummary(),
+                      onTap: onOpenCalendar,
                     ),
                     MenuRow(
                       icon: Icons.group_outlined,
@@ -67,6 +74,13 @@ class FamilyTab extends StatelessWidget {
           );
         },
       );
+
+  String _weekSummary() {
+    final now = family.familyNow();
+    final start = DateTime.utc(now.year, now.month, now.day);
+    final count = family.itemsBetween(start, start.add(const Duration(days: 7))).length;
+    return count == 0 ? 'Nothing planned this week' : '$count ${count == 1 ? 'plan' : 'plans'} in the next 7 days';
+  }
 
   String _pickupSummary(FamilySnapshot data) {
     final open = data.pickups.where((p) => p.status == PickupStatus.pending).length;

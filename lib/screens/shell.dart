@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/calendar.dart';
 import '../data/models.dart';
 import '../state/app_settings.dart';
 import '../state/family_controller.dart';
@@ -7,6 +8,9 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/invite_flow.dart';
 import 'assign_pickup_screen.dart';
+import 'calendar_screen.dart';
+import 'event_detail_screen.dart';
+import 'event_editor_screen.dart';
 import 'family_tab.dart';
 import 'home_tab.dart';
 import 'members_screen.dart';
@@ -34,6 +38,16 @@ class _MainShellState extends State<MainShell> {
 
   void _openNotifications() => _push(NotificationsScreen(family: f));
   void _openMembers() => _push(MembersScreen(family: f));
+  void _openCalendar() => _push(CalendarScreen(family: f));
+  void _openItem(CalItem item) => _push(EventDetailScreen(family: f, item: item));
+
+  Future<void> _addEvent() async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => EventEditorScreen(family: f),
+    ));
+    if (saved == true && mounted) showMessage(context, 'Added to the family calendar.');
+  }
 
   Future<void> _assign() async {
     final data = f.data;
@@ -76,6 +90,13 @@ class _MainShellState extends State<MainShell> {
             Text('Quick actions', style: Theme.of(sheet).textTheme.titleLarge),
             const SizedBox(height: 14),
             MenuGroup(children: [
+              MenuRow(
+                icon: Icons.event_available_outlined,
+                color: FamliqColors.info,
+                title: 'Add an event',
+                subtitle: 'Practice, visit, appointment…',
+                onTap: () => Navigator.of(sheet).pop('event'),
+              ),
               if (f.isOwner) ...[
                 MenuRow(
                   icon: Icons.directions_car_outlined,
@@ -111,6 +132,8 @@ class _MainShellState extends State<MainShell> {
     );
     if (!mounted) return;
     switch (action) {
+      case 'event':
+        await _addEvent();
       case 'assign':
         await _assign();
       case 'invite':
@@ -132,8 +155,15 @@ class _MainShellState extends State<MainShell> {
             onOpenFamily: () => setState(() => _tab = 1),
             onAssign: _assign,
             onAddFamily: _addFamily,
+            onOpenCalendar: _openCalendar,
+            onOpenItem: _openItem,
           ),
-          FamilyTab(family: f, onOpenMembers: _openMembers, onOpenHome: () => setState(() => _tab = 0)),
+          FamilyTab(
+            family: f,
+            onOpenMembers: _openMembers,
+            onOpenHome: () => setState(() => _tab = 0),
+            onOpenCalendar: _openCalendar,
+          ),
           const VaultTab(),
           MoreTab(family: f, theme: widget.theme, onOpenNotifications: _openNotifications),
         ]),

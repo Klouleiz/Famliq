@@ -374,11 +374,14 @@ class PageTitle extends StatelessWidget {
       );
 }
 
-/// Sub-page header: round back button, centred title, optional action on the right.
+/// Sub-page header: round back (or close) button, centred title, optional action on the right.
 class SubPageBar extends StatelessWidget implements PreferredSizeWidget {
-  const SubPageBar({super.key, required this.title, this.action});
+  const SubPageBar({super.key, required this.title, this.action, this.close = false});
   final String title;
   final Widget? action;
+
+  /// Shows an × instead of a back chevron (full-screen forms).
+  final bool close;
 
   @override
   Size get preferredSize => const Size.fromHeight(76);
@@ -388,19 +391,24 @@ class SubPageBar extends StatelessWidget implements PreferredSizeWidget {
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-          child: Row(children: [
-            RoundIconButton(
-              icon: Icons.chevron_left_rounded,
-              tooltip: 'Back',
-              onPressed: () => Navigator.of(context).maybePop(),
+          child: Stack(alignment: Alignment.center, children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: RoundIconButton(
+                icon: close ? Icons.close_rounded : Icons.chevron_left_rounded,
+                tooltip: close ? 'Close' : 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
             ),
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 76),
               child: Text(title,
                   textAlign: TextAlign.center,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 18)),
             ),
-            SizedBox(width: 46, child: action == null ? null : Center(child: action)),
+            if (action != null) Align(alignment: Alignment.centerRight, child: action),
           ]),
         ),
       );

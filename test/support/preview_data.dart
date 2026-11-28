@@ -4,8 +4,10 @@ import 'package:famliq/state/family_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// A fictional family for widget tests and screen previews. Nothing here touches the network.
-FamilyController previewFamily({bool owner = true, bool named = true, DateTime? now}) {
+FamilyController previewFamily({bool owner = true, bool named = true, DateTime? now, bool events = true}) {
   final t = now ?? DateTime.now();
+  final today = DateTime.utc(t.year, t.month, t.day);
+  String wall(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
   final client = SupabaseClient(
     'http://localhost:54321',
     'preview-anon-key',
@@ -25,12 +27,32 @@ FamilyController previewFamily({bool owner = true, bool named = true, DateTime? 
     ],
     pickups: [
       Pickup(id: 'p1', title: 'School pickup', status: PickupStatus.pending, assigneeId: me,
-          localDue: '2026-11-29 15:30', createdAt: t.subtract(const Duration(minutes: 12))),
+          localDue: wall(today.add(const Duration(days: 1, hours: 15, minutes: 30))),
+          createdAt: t.subtract(const Duration(minutes: 12))),
       Pickup(id: 'p2', title: 'Swimming pickup', status: PickupStatus.accepted, assigneeId: owner ? 'u-maya' : 'u-omar',
-          localDue: '2026-11-30 16:15', createdAt: t.subtract(const Duration(hours: 5)),
+          localDue: wall(today.add(const Duration(days: 2, hours: 16, minutes: 15))),
+          createdAt: t.subtract(const Duration(hours: 5)),
           respondedAt: t.subtract(const Duration(hours: 1))),
       Pickup(id: 'p3', title: 'School pickup', status: PickupStatus.pending, assigneeId: 'u-omar',
-          localDue: '2026-12-01 15:30', createdAt: t.subtract(const Duration(days: 1))),
+          localDue: wall(today.add(const Duration(days: 3, hours: 15, minutes: 30))),
+          createdAt: t.subtract(const Duration(days: 1))),
+    ],
+    events: [
+      if (events) ...[
+        FamilyEvent(id: 'e1', title: 'Football practice', category: EventCategory.sports,
+            start: today.add(const Duration(hours: 16, minutes: 30)), end: today.add(const Duration(hours: 18)),
+            location: 'Al Majaz Park', driverId: 'u-maya', forIds: const ['u-omar'], weekly: true, createdBy: ownerId,
+            notes: 'Bring the blue kit and a water bottle. Coach wants players there 10 min early.'),
+        FamilyEvent(id: 'e2', title: 'Dentist', category: EventCategory.health,
+            start: today.add(const Duration(hours: 16, minutes: 30)), end: today.add(const Duration(hours: 17, minutes: 15)),
+            location: 'Smile Clinic', driverId: 'u-maya', createdBy: 'u-maya'),
+        FamilyEvent(id: 'e3', title: 'School drop-off', category: EventCategory.school,
+            start: today.add(const Duration(hours: 7, minutes: 30)), end: today.add(const Duration(hours: 8)),
+            driverId: ownerId, weekly: true, createdBy: ownerId),
+        FamilyEvent(id: 'e4', title: 'Grandma visits', category: EventCategory.family,
+            start: today.add(const Duration(days: 2)), end: today.add(const Duration(days: 2, hours: 23, minutes: 59)),
+            allDay: true, createdBy: ownerId),
+      ],
     ],
     invites: [
       if (owner)
@@ -48,3 +70,5 @@ FamilyController previewFamily({bool owner = true, bool named = true, DateTime? 
     data: data,
   );
 }
+
+String _two(int n) => n.toString().padLeft(2, '0');

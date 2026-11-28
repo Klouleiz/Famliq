@@ -105,12 +105,76 @@ class FamliqApi {
       _rows('famliq_pickups', 'ayora_briefing', familyId),
       _members(familyId),
       client.from('circle_invites').select().eq('circle_id', familyId).order('expires_at', ascending: false),
+      _optional('famliq_events', familyId),
     ]);
+    final clock = await _clockOffset(familyId);
     return FamilySnapshot(
       pickups: results[0].map(Pickup.fromRow).toList(),
       members: results[1].map(Member.fromRow).toList(),
       invites: results[2].map(Invite.fromRow).toList(),
+      events: results[3].map(FamilyEvent.fromRow).toList(),
+      clockOffset: clock,
     );
+  }
+
+  // CA4 — create (eventId null) or edit an event; times are family wall time.
+  Future<String> saveEvent({
+    required String familyId,
+    String? eventId,
+    required String title,
+    required EventCategory category,
+    required String localStart,
+    required String localEnd,
+    required bool allDay,
+    String? location,
+    String? notes,
+    String? driverId,
+    List<String> forIds = const [],
+    required bool weekly,
+  }) async =>
+      await client.rpc('save_famliq_event', params: {
+        'p_circle': familyId,
+        'p_event': eventId,
+        'p_title': title.trim(),
+        'p_category': category.name,
+        'p_local_start': localStart,
+        'p_local_end': localEnd,
+        'p_all_day': allDay,
+        'p_location': location?.trim(),
+        'p_notes': notes?.trim(),
+        'p_driver': driverId,
+        'p_for': forIds,
+        'p_repeat': weekly ? 'weekly' : 'none',
+      }) as String;
+
+  Future<void> deleteEvent(String eventId) async {
+    await client.rpc('delete_famliq_event', params: {'p_event': eventId});
+  }
+
+  /// Rows from a newer server function, or none when the server doesn't have it yet.
+  Future<List<Map<String, dynamic>>> _optional(String name, String familyId) async {
+    try {
+      return ((await client.rpc(name, params: {'p_circle': familyId})) as List).cast<Map<String, dynamic>>();
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return const [];
+      rethrow;
+    }
+  }
+
+  /// Family wall time minus device wall time, so "today" follows the family's timezone.
+  Future<Duration> _clockOffset(String familyId) async {
+    try {
+      final text = await client.rpc('famliq_family_now', params: {'p_circle': familyId}) as String?;
+      final family = text == null ? null : DateTime.tryParse('${text.replaceFirst(' ', 'T')}Z');
+      if (family == null) return Duration.zero;
+      final n = DateTime.now();
+      final device = DateTime.utc(n.year, n.month, n.day, n.hour, n.minute, n.second);
+      final minutes = (family.difference(device).inSeconds / 60).round();
+      return Duration(minutes: (minutes / 15).round() * 15); // timezones move in 15-minute steps
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return Duration.zero;
+      rethrow;
+    }
   }
 
   /// [localDue] is family wall time without an offset, e.g. 2026-11-30T15:30:00.
@@ -185,6 +249,9 @@ String friendlyError(Object error) {
     if (message.contains('Enter a name')) return 'Enter a name between 1 and 40 characters.';
     if (message.contains('Too many messages')) return 'Thanks! You’ve sent a lot today — try again in an hour.';
     if (message.contains('Write between')) return 'Write a message (up to 2,000 characters).';
+    if (message.contains('Only the person who added this event')) {
+      return 'Only the person who added this event or the organizer can change it.';
+    }
     return message;
   }
   return 'Something went wrong. Check your connection and try again.';

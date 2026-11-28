@@ -7,7 +7,7 @@ import '../widgets/common.dart';
 import 'help_screen.dart';
 import 'privacy_screen.dart';
 
-const famliqVersion = '0.3.0';
+const famliqVersion = '0.4.0';
 
 /// ST3 — Settings.
 class SettingsScreen extends StatelessWidget {
@@ -54,6 +54,13 @@ class SettingsScreen extends StatelessWidget {
                 color: FamliqColors.success,
                 title: 'Language',
                 value: 'English',
+              ),
+              const MenuRow(
+                icon: Icons.calendar_month_outlined,
+                color: FamliqColors.info,
+                title: 'Connected calendars',
+                subtitle: 'Google · Apple',
+                trailing: SoonPill(),
               ),
               const MenuRow(
                 icon: Icons.notifications_none_rounded,

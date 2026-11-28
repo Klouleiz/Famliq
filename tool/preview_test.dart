@@ -4,7 +4,10 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:famliq/screens/calendar_screen.dart';
 import 'package:famliq/screens/edit_profile_screen.dart';
+import 'package:famliq/screens/event_detail_screen.dart';
+import 'package:famliq/screens/event_editor_screen.dart';
 import 'package:famliq/screens/help_screen.dart';
 import 'package:famliq/screens/members_screen.dart';
 import 'package:famliq/screens/notifications_screen.dart';
@@ -71,4 +74,25 @@ void main() {
       MainShell(family: previewFamily(), theme: ThemeController(ThemeMode.dark), initialTab: 3),
       brightness: Brightness.dark));
   testWidgets('12 member view', (t) => shot(t, '12-more-member', MainShell(family: previewFamily(owner: false), theme: theme(), initialTab: 3)));
+  testWidgets('13 calendar week', (t) => shot(t, '13-calendar-week', CalendarScreen(family: previewFamily())));
+  testWidgets('14 calendar month',
+      (t) => shot(t, '14-calendar-month', CalendarScreen(family: previewFamily(), initialView: CalView.month)));
+  testWidgets('15 event detail', (t) {
+    final family = previewFamily();
+    final item = family.itemsOn(family.familyNow()).firstWhere((i) => i.title == 'Football practice');
+    return shot(t, '15-event-detail', EventDetailScreen(family: family, item: item));
+  });
+  testWidgets('16 new event', (t) => shot(t, '16-new-event', EventEditorScreen(family: previewFamily())));
+  testWidgets('17 home with calendar', (t) => shot(t, '17-home-calendar',
+      MainShell(family: previewFamily(), theme: theme())));
+  testWidgets('18 fix sheet', (t) async {
+    await shot(t, '18-fix-sheet-before', CalendarScreen(family: previewFamily()));
+    await t.tap(find.text('Fix'));
+    await t.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('previews/18-fix-sheet.png'));
+  });
+  testWidgets('19 nothing planned', (t) {
+    final family = previewFamily(events: false);
+    return shot(t, '19-calendar-nothing-planned', CalendarScreen(family: family, initialDay: DateTime.utc(2030, 1, 1)));
+  });
 }

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../data/calendar.dart';
 import '../data/famliq_api.dart';
 import '../data/format.dart';
 import '../data/models.dart';
 import '../state/family_controller.dart';
 import '../theme.dart';
+import '../widgets/calendar_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/pickup_card.dart';
 
@@ -17,12 +19,16 @@ class HomeTab extends StatefulWidget {
     required this.onOpenFamily,
     required this.onAssign,
     required this.onAddFamily,
+    required this.onOpenCalendar,
+    required this.onOpenItem,
   });
   final FamilyController family;
   final VoidCallback onOpenNotifications;
   final VoidCallback onOpenFamily;
   final VoidCallback onAssign;
   final VoidCallback onAddFamily;
+  final VoidCallback onOpenCalendar;
+  final void Function(CalItem item) onOpenItem;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -98,6 +104,16 @@ class _HomeTabState extends State<HomeTab> {
         ),
       ]);
 
+  String _when(CalItem item) {
+    final now = f.familyNow();
+    final day = sameDate(item.start, now)
+        ? 'Today'
+        : sameDate(item.start, now.add(const Duration(days: 1)))
+            ? 'Tomorrow'
+            : '${weekdayShort[item.start.weekday - 1]} ${item.start.day}';
+    return item.allDay ? '$day · all day' : '$day · ${clock(item.start)}';
+  }
+
   Widget _loadError(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 60),
         child: Column(children: [
@@ -114,9 +130,8 @@ class _HomeTabState extends State<HomeTab> {
   List<Widget> _content(BuildContext context, FamilySnapshot data) {
     final scheme = Theme.of(context).colorScheme;
     final mine = f.needsMe;
-    final upcoming = data.pickups.where((p) => p.status != PickupStatus.declined).toList();
-    final next = upcoming.isEmpty ? null : upcoming.first;
-    final nextParts = next == null ? null : friendlyDue(next.localDue).split(' · ');
+    final today = f.itemsOn(f.familyNow());
+    final coming = f.upcoming();
     return [
       Row(children: [
         PersonAvatar(color: FamliqColors.people[data.colorIndex(f.userId) % FamliqColors.people.length], size: 46),
@@ -152,11 +167,12 @@ class _HomeTabState extends State<HomeTab> {
         )),
         const SizedBox(width: 10),
         Expanded(child: _StatTile(
-          icon: Icons.event_outlined,
+          icon: Icons.calendar_month_outlined,
           color: FamliqColors.warning,
-          value: nextParts == null ? '—' : nextParts.first.split(' ').first,
-          unit: nextParts == null ? '' : nextParts.last,
-          caption: 'Next pickup',
+          value: '${today.length}',
+          unit: today.length == 1 ? 'plan' : 'plans',
+          caption: 'Today',
+          onTap: widget.onOpenCalendar,
         )),
         const SizedBox(width: 10),
         Expanded(child: _StatTile(
@@ -209,6 +225,32 @@ class _HomeTabState extends State<HomeTab> {
           const SizedBox(height: 10),
         ],
       ],
+      GroupHeading('Coming up', trailing: TextButton(onPressed: widget.onOpenCalendar, child: const Text('Calendar'))),
+      if (coming.isEmpty)
+        SoftCard(
+          onTap: widget.onOpenCalendar,
+          padding: const EdgeInsets.all(18),
+          child: const Row(children: [
+            IconBadge(Icons.calendar_month_outlined, color: FamliqColors.info, size: 48),
+            SizedBox(width: 14),
+            Expanded(child: Text('Nothing in the next two weeks. Add practices, visits and school runs.',
+                style: TextStyle(fontSize: 15))),
+          ]),
+        )
+      else
+        MenuGroup(children: [
+          for (final item in coming)
+            MenuRow(
+              icon: itemIcon(item),
+              color: itemColor(item),
+              title: item.title,
+              subtitle: [
+                _when(item),
+                if (driverLine(f, item) != null) driverLine(f, item)!,
+              ].join(' · '),
+              onTap: () => widget.onOpenItem(item),
+            ),
+        ]),
       GroupHeading('School pickups',
           trailing: f.isOwner
               ? TextButton.icon(
@@ -235,17 +277,26 @@ class _HomeTabState extends State<HomeTab> {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.icon, required this.color, required this.value, required this.unit, required this.caption});
+  const _StatTile({
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.unit,
+    required this.caption,
+    this.onTap,
+  });
   final IconData icon;
   final Color color;
   final String value;
   final String unit;
   final String caption;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SoftCard(
+      onTap: onTap,
       padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         IconBadge(icon, color: color, size: 36),
