@@ -169,7 +169,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final small = FilledButton.styleFrom(
       minimumSize: const Size(0, 38),
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
     );
     return SoftCard(
       padding: const EdgeInsets.symmetric(vertical: 4),

@@ -55,6 +55,8 @@ ThemeData famliqTheme(Brightness brightness, {bool webFonts = true}) {
         titleMedium: baseText.titleMedium?.copyWith(
             fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2, color: scheme.onSurface),
       );
+  // Buttons take their font from the text theme so they use Inter too.
+  final buttonText = (textTheme.labelLarge ?? const TextStyle()).copyWith(fontSize: 16, fontWeight: FontWeight.w600);
   return base.copyWith(
     scaffoldBackgroundColor: dark ? FamliqColors.canvasDark : FamliqColors.canvas,
     textTheme: textTheme,
@@ -78,7 +80,7 @@ ThemeData famliqTheme(Brightness brightness, {bool webFonts = true}) {
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
       minimumSize: const Size(64, 56),
       shape: pill,
-      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      textStyle: buttonText,
     )),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
       minimumSize: const Size(64, 52),
@@ -86,11 +88,11 @@ ThemeData famliqTheme(Brightness brightness, {bool webFonts = true}) {
       side: BorderSide(color: scheme.outlineVariant),
       backgroundColor: scheme.surface,
       foregroundColor: scheme.onSurface,
-      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      textStyle: buttonText,
     )),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
       foregroundColor: dark ? FamliqColors.accentDark : FamliqColors.accentText,
-      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      textStyle: buttonText,
     )),
     cardTheme: CardThemeData(
       color: scheme.surface,
