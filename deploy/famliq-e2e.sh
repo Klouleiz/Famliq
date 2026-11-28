@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Famliq end-to-end test against the live server (same HTTPS endpoints and RPCs the app uses).
+# Three fictional accounts; email confirmation goes through the Mailpit test inbox.
+# Run from the Mac:  ssh root@2.29.48.168 'bash -s' < ~/Downloads/famliq-e2e.sh
+set -uo pipefail
+main() {
+cd /opt/famliq
+export FQ_HOST="$(grep '^SUPABASE_PUBLIC_URL=' .env | cut -d/ -f3)"
+export FQ_ANON="$(grep '^ANON_KEY=' .env | cut -d= -f2-)"
+export FQ_MAILPW="$(cat /root/.famliq-mailpw)"
+export FQ_RUN="$(date +%s)"
+python3 - <<'PY'
+import base64, html, json, os, re, ssl, sys, time, urllib.error, urllib.request
+
+HOST, ANON, MAILPW, RUN = os.environ['FQ_HOST'], os.environ['FQ_ANON'], os.environ['FQ_MAILPW'], os.environ['FQ_RUN']
+BASE, MAIL = f'https://{HOST}', f'https://mail.{HOST}'
+ctx = ssl.create_default_context()
+results = []
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx), NoRedirect)
+
+def call(method, url, body=None, headers=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    if data is not None: req.add_header('Content-Type', 'application/json')
+    try:
+        with opener.open(req, timeout=30) as r:
+            raw = r.read().decode(); return r.status, (json.loads(raw) if raw.strip() else None), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode()
+        try: parsed = json.loads(raw)
+        except Exception: parsed = raw
+        return e.code, parsed, dict(e.headers)
+
+def check(name, ok, detail=''):
+    results.append(ok)
+    print(('PASS  ' if ok else 'FAIL  ') + name + ('' if ok or not detail else f'   -> {detail}'))
+
+def auth(path, body): return call('POST', f'{BASE}/auth/v1/{path}', body, {'apikey': ANON})
+def rpc(name, params, tok): return call('POST', f'{BASE}/rest/v1/rpc/{name}', params, {'apikey': ANON, 'Authorization': f'Bearer {tok}'})
+def select(q, tok): return call('GET', f'{BASE}/rest/v1/{q}', None, {'apikey': ANON, 'Authorization': f'Bearer {tok}'})
+def mail(path):
+    tok = base64.b64encode(f'famliq:{MAILPW}'.encode()).decode()
+    return call('GET', f'{MAIL}{path}', None, {'Authorization': f'Basic {tok}'})
+def err_text(body): return json.dumps(body) if not isinstance(body, str) else body
+
+pw = 'E2e-' + RUN + '-pass'
+emails = {r: f'{r}-{RUN}@e2e.famliq.test' for r in ('owner', 'member', 'outsider')}
+users = {}
+
+print(f'== Famliq end-to-end test on {BASE}  (run {RUN})')
+
+# 1. Sign-up requires email confirmation
+for role, email in emails.items():
+    s, b, _ = auth('signup', {'email': email, 'password': pw})
+    check(f'{role}: sign-up accepted, confirmation required', s == 200 and isinstance(b, dict) and not b.get('access_token'), f'{s} {err_text(b)[:200]}')
+s, b, _ = auth('token?grant_type=password', {'email': emails['owner'], 'password': pw})
+check('owner: cannot sign in before confirming email', s == 400, f'{s} {err_text(b)[:200]}')
+
+# 2. Confirm each account through the test inbox
+for role, email in emails.items():
+    link = None
+    for _ in range(10):
+        s, b, _ = mail('/api/v1/search?query=' + urllib.request.quote(f'to:"{email}"'))
+        msgs = (b or {}).get('messages') or [] if isinstance(b, dict) else []
+        if msgs:
+            s2, m, _ = mail('/api/v1/message/' + msgs[0]['ID'])
+            body = (m or {}).get('HTML', '') + (m or {}).get('Text', '')
+            found = re.search(r'https://[^\s"<>]+/auth/v1/verify\?[^\s"<>]+', html.unescape(body))
+            link = found.group(0) if found else None
+            break
+        time.sleep(2)
+    check(f'{role}: confirmation email arrived in test inbox', link is not None)
+    if link:
+        s, b, h = call('GET', link)
+        loc = h.get('Location', '') or h.get('location', '')
+        check(f'{role}: confirmation link accepted', s in (302, 303) and 'error' not in loc, f'{s} {loc[:160]}')
+
+# 3. Sign in
+for role, email in emails.items():
+    s, b, _ = auth('token?grant_type=password', {'email': email, 'password': pw})
+    ok = s == 200 and isinstance(b, dict) and b.get('access_token')
+    check(f'{role}: signs in after confirming', bool(ok), f'{s} {err_text(b)[:200]}')
+    if ok: users[role] = {'tok': b['access_token'], 'id': b['user']['id']}
+s, b, _ = auth('token?grant_type=password', {'email': emails['owner'], 'password': 'wrong-password'})
+check('wrong password is rejected', s == 400)
+if len(users) < 3:
+    print('Stopping: sign-in failed.'); sys.exit(1)
+O, M, X = users['owner'], users['member'], users['outsider']
+
+# 4. Private family
+s, b, _ = rpc('create_ayora_circle', {'p_name': f'E2E Family {RUN}', 'p_timezone': 'Asia/Dubai'}, O['tok'])
+fam = b if s == 200 and isinstance(b, str) else None
+check('owner: creates a private family (Asia/Dubai)', fam is not None, f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('create_ayora_circle', {'p_name': 'Bad TZ', 'p_timezone': 'Mars/Olympus'}, O['tok'])
+check('invalid timezone is rejected', s >= 400 and 'timezone' in err_text(b))
+s, b, _ = select(f'circles?id=eq.{fam}', O['tok'])
+check('owner: sees the family', s == 200 and len(b) == 1)
+s, b, _ = select(f'circles?id=eq.{fam}', X['tok'])
+check('outsider: cannot see the family', s == 200 and b == [])
+
+# 5. Email-bound invitation
+s, b, _ = rpc('create_famliq_invite', {'p_circle': fam, 'p_email': emails['member']}, M['tok'])
+check('non-owner cannot create an invitation', s >= 400)
+s, code, _ = rpc('create_famliq_invite', {'p_circle': fam, 'p_email': emails['member'].upper()}, O['tok'])
+check('owner: creates an invitation (16-char code)', s == 200 and isinstance(code, str) and len(code) == 16, f'{s} {err_text(code)[:200]}')
+pretty = '-'.join(code[i:i+4] for i in range(0, 16, 4)).lower() if isinstance(code, str) else ''
+s, b, _ = select(f'circle_invites?circle_id=eq.{fam}', X['tok'])
+check('outsider: cannot see invitations', s == 200 and b == [])
+s, b, _ = rpc('accept_famliq_invite', {'p_code': pretty}, X['tok'])
+check("outsider: cannot use someone else's code", s >= 400 and 'unavailable' in err_text(b).lower(), f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('accept_famliq_invite', {'p_code': pretty}, M['tok'])
+check('member: joins with code (lower case, with dashes)', s == 200 and b == fam, f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('accept_famliq_invite', {'p_code': pretty}, M['tok'])
+check('code cannot be used twice', s >= 400)
+s, b, _ = select(f'circles?id=eq.{fam}', M['tok'])
+check('member: now sees the family', s == 200 and len(b) == 1)
+s, code2, _ = rpc('create_famliq_invite', {'p_circle': fam, 'p_email': emails['outsider']}, O['tok'])
+s, inv, _ = select(f'circle_invites?circle_id=eq.{fam}&email=eq.{emails["outsider"]}', O['tok'])
+inv_id = inv[0]['id'] if s == 200 and inv else None
+s, b, _ = rpc('revoke_ayora_invite', {'p_invite': inv_id}, O['tok'])
+check('owner: revokes a pending invitation', s in (200, 204), f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('accept_famliq_invite', {'p_code': code2}, X['tok'])
+check('revoked code cannot be used', s >= 400)
+s, b, _ = select(f'circle_members?circle_id=eq.{fam}', O['tok'])
+check('owner: sees 2 members', s == 200 and len(b) == 2, f'{s} {err_text(b)[:200]}')
+
+# 6. School pickup assignment and response
+s, b, _ = rpc('assign_ayora_task', {'p_circle': fam, 'p_assignee': X['id'], 'p_title': 'School pickup', 'p_local_due': '2026-12-01T15:30:00'}, O['tok'])
+check('cannot assign to a non-member', s >= 400)
+s, b, _ = rpc('assign_ayora_task', {'p_circle': fam, 'p_assignee': O['id'], 'p_title': 'Sneaky', 'p_local_due': '2026-12-01T15:30:00'}, M['tok'])
+check('non-owner cannot assign pickups', s >= 400)
+s, task, _ = rpc('assign_ayora_task', {'p_circle': fam, 'p_assignee': M['id'], 'p_title': 'School pickup', 'p_local_due': '2026-12-01T15:30:00'}, O['tok'])
+check('owner: assigns a school pickup to member', s == 200 and isinstance(task, str), f'{s} {err_text(task)[:200]}')
+s, b, _ = rpc('ayora_briefing', {'p_circle': fam}, M['tok'])
+row = b[0] if s == 200 and b else {}
+check('member: briefing shows it pending at 15:30 family time', row.get('status') == 'Pending' and row.get('local_due') == '2026-12-01 15:30', f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('ayora_briefing', {'p_circle': fam}, X['tok'])
+check('outsider: briefing is empty', s >= 400 or b == [], f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('respond_ayora_task', {'p_task': task, 'p_accept': True}, X['tok'])
+check('outsider cannot answer the pickup', s >= 400)
+s, b, _ = rpc('respond_ayora_task', {'p_task': task, 'p_accept': True}, O['tok'])
+check('owner cannot answer for the member', s >= 400)
+s, b, _ = rpc('respond_ayora_task', {'p_task': task, 'p_accept': True}, M['tok'])
+check('member: accepts the pickup', s in (200, 204), f'{s} {err_text(b)[:200]}')
+s, b, _ = rpc('respond_ayora_task', {'p_task': task, 'p_accept': False}, M['tok'])
+check('answer cannot be changed after responding', s >= 400)
+s, b, _ = rpc('ayora_briefing', {'p_circle': fam}, O['tok'])
+check('owner: briefing shows Accepted', s == 200 and b and b[0].get('status') == 'Accepted', f'{s} {err_text(b)[:200]}')
+
+passed = sum(results); total = len(results)
+print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
+PY
+echo "== cleaning up test accounts"
+docker exec -i supabase-db psql -U postgres -d postgres -qtA <<SQL
+delete from public.circles where owner_id in (select id from auth.users where email like '%@e2e.famliq.test');
+delete from auth.users where email like '%@e2e.famliq.test';
+select 'remaining test users: ' || count(*) from auth.users where email like '%@e2e.famliq.test';
+SQL
+}
+main </dev/null

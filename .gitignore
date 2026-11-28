@@ -1,0 +1,15 @@
+# Platform folders are generated in CI by `flutter create` (see .github/workflows/android.yml)
+/android/
+/ios/
+/web/
+/macos/
+/linux/
+/windows/
+/build/
+.dart_tool/
+.packages
+.flutter-plugins*
+pubspec.lock
+*.iml
+.idea/
+.DS_Store
