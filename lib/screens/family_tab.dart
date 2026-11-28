@@ -15,11 +15,13 @@ class FamilyTab extends StatelessWidget {
     required this.onOpenMembers,
     required this.onOpenHome,
     required this.onOpenCalendar,
+    required this.onOpenHealth,
   });
   final FamilyController family;
   final VoidCallback onOpenMembers;
   final VoidCallback onOpenHome;
   final VoidCallback onOpenCalendar;
+  final VoidCallback onOpenHealth;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -52,6 +54,13 @@ class FamilyTab extends StatelessWidget {
                       title: 'School pickups',
                       subtitle: _pickupSummary(data),
                       onTap: onOpenHome,
+                    ),
+                    MenuRow(
+                      icon: Icons.monitor_heart_outlined,
+                      color: FamliqColors.danger,
+                      title: 'Health',
+                      subtitle: 'Medicines, visits, vaccinations',
+                      onTap: onOpenHealth,
                     ),
                     MenuRow(
                       icon: Icons.calendar_month_outlined,
@@ -92,6 +101,7 @@ class FamilyTab extends StatelessWidget {
   Widget _grid(BuildContext context, FamilySnapshot data, List<Invite> pending) {
     final cards = <Widget>[
       for (var i = 0; i < data.members.length; i++) _memberCard(context, data, data.members[i], i),
+      for (final c in data.children) _childCard(data, c),
       for (final invite in pending)
         _MemberCard(
           color: FamliqColors.muted,
@@ -109,6 +119,28 @@ class FamilyTab extends StatelessWidget {
         for (final card in cards) SizedBox(width: width, child: card),
       ]);
     });
+  }
+
+  Widget _childCard(FamilySnapshot data, FamilyChild c) {
+    final now = family.familyNow();
+    final start = DateTime.utc(now.year, now.month, now.day);
+    final upcoming = family
+        .itemsBetween(start, start.add(const Duration(days: 7)))
+        .where((i) => i.forIds.contains(c.id) && !i.end.isBefore(now))
+        .toList();
+    final next = upcoming.isEmpty ? null : upcoming.first;
+    final age = family.ageOf(c.id);
+    final color = FamliqColors.people[data.colorIndex(c.id) % FamliqColors.people.length];
+    return _MemberCard(
+      color: color,
+      name: c.name,
+      role: age == null ? 'Child' : 'Child · $age',
+      chip: next == null ? 'No plans this week' : next.title,
+      chipColor: next == null ? FamliqColors.success : FamliqColors.info,
+      dot: next == null ? FamliqColors.success : FamliqColors.info,
+      onTap: onOpenMembers,
+      child: true,
+    );
   }
 
   Widget _memberCard(BuildContext context, FamilySnapshot data, Member m, int i) {
@@ -136,7 +168,9 @@ class _MemberCard extends StatelessWidget {
     required this.chipColor,
     required this.dot,
     required this.onTap,
+    this.child = false,
   });
+  final bool child;
   final Color color;
   final String name;
   final String role;
@@ -151,7 +185,14 @@ class _MemberCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            PersonAvatar(color: color, size: 58),
+            child
+                ? Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(color: color.withValues(alpha: 0.14), shape: BoxShape.circle),
+                    child: Icon(Icons.child_care_rounded, color: color, size: 32),
+                  )
+                : PersonAvatar(color: color, size: 58),
             const Spacer(),
             if (dot != null)
               Container(width: 12, height: 12, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),

@@ -20,6 +20,85 @@ class _MembersScreenState extends State<MembersScreen> {
   bool _busy = false;
   FamilyController get f => widget.family;
 
+  Future<void> _editChild(FamilyChild? child) async {
+    final name = TextEditingController(text: child?.name ?? '');
+    DateTime? born = child?.bornOn;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(builder: (dialog, setDialog) {
+        return AlertDialog(
+          title: Text(child == null ? 'Add a child' : child.name),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: name,
+              autofocus: child == null,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: dialog,
+                  initialDate: born == null ? DateTime(2018) : DateTime(born!.year, born!.month, born!.day),
+                  firstDate: DateTime(1990),
+                  lastDate: DateTime.now(),
+                  helpText: 'Birthday',
+                );
+                if (picked != null) setDialog(() => born = DateTime.utc(picked.year, picked.month, picked.day));
+              },
+              icon: const Icon(Icons.cake_outlined, size: 20),
+              label: Text(born == null ? 'Add birthday (optional)' : 'Born ${born!.day}/${born!.month}/${born!.year}'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Children don’t sign in. Adults in the family manage their details.',
+                style: TextStyle(fontSize: 13)),
+          ]),
+          actions: [
+            if (child != null && f.canRemoveChild(child))
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop('remove'),
+                child: const Text('Remove', style: TextStyle(color: FamliqColors.danger)),
+              ),
+            TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(dialog).pop('save'), child: const Text('Save')),
+          ],
+        );
+      }),
+    );
+    final text = name.text.trim();
+    name.dispose();
+    if (!mounted || result == null) return;
+    if (result == 'remove') {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text('Remove ${child!.name}?'),
+          content: const Text('Their health records are deleted, and they’re removed from events and documents.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: FamliqColors.danger, foregroundColor: Colors.white),
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Remove'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+      await guarded(context, setBusy: (b) => setState(() => _busy = b), () => f.deleteChild(child!.id));
+      return;
+    }
+    if (text.isEmpty) {
+      showMessage(context, 'Enter a name.');
+      return;
+    }
+    final ok = await guarded(context, setBusy: (b) => setState(() => _busy = b),
+        () => f.saveChild(childId: child?.id, name: text, bornOn: born));
+    if (ok && mounted) showMessage(context, child == null ? '$text added to the family.' : 'Saved.');
+  }
+
   Future<void> _revoke(Invite invite) async {
     final ok = await guarded(context, setBusy: (b) => setState(() => _busy = b), () => f.revoke(invite));
     if (ok && mounted) showMessage(context, 'Invitation for ${invite.email} revoked.');
@@ -52,6 +131,44 @@ class _MembersScreenState extends State<MembersScreen> {
                     ],
                   ]),
                 ),
+                GroupHeading('Children',
+                    trailing: TextButton.icon(
+                      onPressed: _busy ? null : () => _editChild(null),
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: const Text('Add'),
+                    )),
+                if (data.children.isEmpty)
+                  SoftCard(
+                    onTap: () => _editChild(null),
+                    padding: const EdgeInsets.all(16),
+                    child: const Row(children: [
+                      IconBadge(Icons.child_care_rounded, color: FamliqColors.warning, size: 48),
+                      SizedBox(width: 14),
+                      Expanded(
+                        child: Text('Add a child to track their health, plans and documents. Children don’t need an account.',
+                            style: TextStyle(fontSize: 15, height: 1.35)),
+                      ),
+                    ]),
+                  )
+                else
+                  SoftCard(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(children: [
+                      for (var i = 0; i < data.children.length; i++) ...[
+                        if (i > 0) const Divider(indent: 84, endIndent: 18),
+                        MenuRow(
+                          icon: Icons.child_care_rounded,
+                          color: FamliqColors.people[data.colorIndex(data.children[i].id) % FamliqColors.people.length],
+                          title: data.children[i].name,
+                          subtitle: [
+                            'Child',
+                            if (f.ageOf(data.children[i].id) != null) '${f.ageOf(data.children[i].id)} years',
+                          ].join(' · '),
+                          onTap: () => _editChild(data.children[i]),
+                        ),
+                      ],
+                    ]),
+                  ),
                 if (f.isOwner && invites.isNotEmpty) ...[
                   const GroupHeading('Invites'),
                   SoftCard(

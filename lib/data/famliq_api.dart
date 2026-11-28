@@ -108,14 +108,25 @@ class FamliqApi {
       client.from('circle_invites').select().eq('circle_id', familyId).order('expires_at', ascending: false),
       _optional('famliq_events', familyId),
       _vaultRows(familyId),
+      _table('family_children', familyId, order: 'created_at'),
+      _table('health_profiles', familyId),
+      _table('medicines', familyId, order: 'created_at'),
+      _table('vaccinations', familyId, order: 'created_at'),
     ]);
     final clock = await _clockOffset(familyId);
+    final medicineIds = [for (final r in results[7]) r['id'] as String];
+    final doses = await _doses(medicineIds);
     return FamilySnapshot(
       pickups: results[0].map(Pickup.fromRow).toList(),
       members: results[1].map(Member.fromRow).toList(),
       invites: results[2].map(Invite.fromRow).toList(),
       events: results[3].map(FamilyEvent.fromRow).toList(),
       vault: results[4].map(VaultDoc.fromRow).toList(),
+      children: results[5].map(FamilyChild.fromRow).toList(),
+      health: results[6].map(HealthProfile.fromRow).toList(),
+      medicines: results[7].map(Medicine.fromRow).toList(),
+      doses: doses.map(DoseLog.fromRow).toList(),
+      vaccinations: results[8].map(Vaccination.fromRow).toList(),
       clockOffset: clock,
     );
   }
@@ -152,6 +163,97 @@ class FamliqApi {
 
   Future<void> deleteEvent(String eventId) async {
     await client.rpc('delete_famliq_event', params: {'p_event': eventId});
+  }
+
+  /// All rows of a family's table, or none when the server doesn't have the table yet.
+  Future<List<Map<String, dynamic>>> _table(String table, String familyId, {String? order}) async {
+    try {
+      final query = client.from(table).select().eq('circle_id', familyId);
+      return order == null ? await query : await query.order(order);
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return const [];
+      rethrow;
+    }
+  }
+
+  /// Dose marks for these medicines from the last 9 days.
+  Future<List<Map<String, dynamic>>> _doses(List<String> medicineIds) async {
+    if (medicineIds.isEmpty) return const [];
+    final since = DateTime.now().toUtc().subtract(const Duration(days: 9));
+    final from = '${since.year}-${since.month.toString().padLeft(2, '0')}-${since.day.toString().padLeft(2, '0')}';
+    try {
+      return await client.from('medicine_doses').select().inFilter('medicine_id', medicineIds).gte('dose_on', from);
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return const [];
+      rethrow;
+    }
+  }
+
+  // ── Children, phone, health (HE1–HE15) ─────────────────────────────────────
+
+  Future<String> saveChild(String familyId, {String? childId, required String name, String? bornOn}) async =>
+      await client.rpc('save_family_child',
+          params: {'p_circle': familyId, 'p_child': childId, 'p_name': name.trim(), 'p_born_on': bornOn}) as String;
+
+  Future<void> deleteChild(String childId) async {
+    await client.rpc('delete_family_child', params: {'p_child': childId});
+  }
+
+  Future<void> setPhone(String? phone) async {
+    await client.rpc('set_famliq_phone', params: {'p_phone': phone?.trim()});
+  }
+
+  Future<void> saveHealthProfile(String familyId, HealthProfile h) async {
+    await client.rpc('save_health_profile', params: {
+      'p_circle': familyId,
+      'p_person': h.personId,
+      'p_blood_type': h.bloodType,
+      'p_born_on': h.bornOn == null ? null : dateParam(h.bornOn!),
+      'p_height_cm': h.heightCm,
+      'p_weight_kg': h.weightKg,
+      'p_allergies': h.allergies,
+      'p_doctor_name': h.doctorName,
+      'p_doctor_phone': h.doctorPhone,
+    });
+  }
+
+  Future<String> saveMedicine(String familyId, Medicine m, {bool isNew = false}) async =>
+      await client.rpc('save_medicine', params: {
+        'p_circle': familyId,
+        'p_medicine': isNew ? null : m.id,
+        'p_person': m.personId,
+        'p_name': m.name.trim(),
+        'p_dose': m.dose?.trim(),
+        'p_times': m.times,
+        'p_start_on': dateParam(m.startOn),
+        'p_end_on': m.endOn == null ? null : dateParam(m.endOn!),
+        'p_giver': m.giverId,
+        'p_notes': m.notes?.trim(),
+      }) as String;
+
+  Future<void> setMedicineActive(String medicineId, bool active) async {
+    await client.rpc('set_medicine_active', params: {'p_medicine': medicineId, 'p_active': active});
+  }
+
+  /// [status] 'given', 'skipped', or null to undo.
+  Future<void> logDose(String medicineId, DateTime day, String time, String? status) async {
+    await client.rpc('log_medicine_dose',
+        params: {'p_medicine': medicineId, 'p_on': dateParam(day), 'p_time': time, 'p_status': status});
+  }
+
+  Future<String> saveVaccination(String familyId, Vaccination v, {bool isNew = false}) async =>
+      await client.rpc('save_vaccination', params: {
+        'p_circle': familyId,
+        'p_vaccination': isNew ? null : v.id,
+        'p_person': v.personId,
+        'p_name': v.name.trim(),
+        'p_given_on': v.givenOn == null ? null : dateParam(v.givenOn!),
+        'p_due_on': v.dueOn == null ? null : dateParam(v.dueOn!),
+        'p_notes': v.notes?.trim(),
+      }) as String;
+
+  Future<void> deleteVaccination(String id) async {
+    await client.rpc('delete_vaccination', params: {'p_vaccination': id});
   }
 
   // ── Vault (VA1–VA13) ──────────────────────────────────────────────────────
@@ -287,6 +389,10 @@ class FamliqApi {
   }
 }
 
+/// 'YYYY-MM-DD' for date parameters.
+String dateParam(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
 /// True when the server doesn't have a function or table yet (older database).
 bool _missingOnServer(PostgrestException error) =>
     const {'PGRST202', 'PGRST205', '42P01', '42883'}.contains(error.code);
@@ -326,6 +432,19 @@ String friendlyError(Object error) {
     if (message.contains('Use a photo or a PDF') || message.contains('mime type')) return 'Use a photo or a PDF.';
     if (message.contains('Files can be up to') || message.contains('maximum allowed size') || message.contains('too large')) {
       return 'Files can be up to 20 MB.';
+    }
+    if (message.contains('Set your name first')) return 'Add your name first, then your phone number.';
+    if (message.contains('Check the phone number')) return 'Check the phone number (digits, spaces, + and dashes).';
+    if (message.contains('Doses can be marked')) return 'Doses can be marked for the last two weeks.';
+    if (message.contains('adult in the family')) return 'The person who gives it must be an adult in the family.';
+    if (message.contains('own health details')) {
+      return 'You can edit your own health details, a child’s, or anyone’s if you organize the family.';
+    }
+    if (message.contains('Only the organizer or the adult who added this child')) {
+      return 'Only the organizer or the adult who added this child can remove them.';
+    }
+    if (message.contains('Only the person who added this medicine')) {
+      return 'Only the person who added this medicine or the organizer can change it.';
     }
     if (message.contains('Only the person who added this document')) {
       return 'Only the person who added this document or the organizer can change it.';

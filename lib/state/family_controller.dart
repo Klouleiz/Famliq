@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/calendar.dart';
 import '../data/famliq_api.dart';
+import '../data/health.dart';
 import '../data/models.dart';
 
 /// One place for the selected family and its data, shared by every tab and sub-page.
@@ -207,6 +208,95 @@ class FamilyController extends ChangeNotifier {
         weekly: e.weekly,
       );
 
+  // ── People: adults and children ─────────────────────────────────────────
+
+  /// Everyone in the family: adults (members) first, then children.
+  List<Person> get people => [
+        for (final m in _data?.members ?? const <Member>[])
+          Person(id: m.userId, name: m.userId == userId ? 'Me' : nameFor(m.userId), isChild: false),
+        for (final c in _data?.children ?? const <FamilyChild>[]) Person(id: c.id, name: c.name, isChild: true),
+      ];
+
+  bool isChild(String id) => _data?.child(id) != null;
+  int? ageOf(String id) {
+    final kid = _data?.child(id);
+    final born = kid?.bornOn ?? _data?.healthOf(id)?.bornOn;
+    if (born == null) return null;
+    return FamilyChild(id: id, name: '', bornOn: born).ageOn(familyToday());
+  }
+
+  Future<String> saveChild({String? childId, required String name, DateTime? bornOn}) async {
+    final id = await api.saveChild(family.id, childId: childId, name: name, bornOn: bornOn == null ? null : dateParam(bornOn));
+    await load();
+    return id;
+  }
+
+  Future<void> deleteChild(String childId) async {
+    await api.deleteChild(childId);
+    await load();
+  }
+
+  bool canRemoveChild(FamilyChild c) => isOwner || c.createdBy == userId;
+
+  String? phoneOf(String id) => _data?.member(id)?.phone;
+
+  Future<void> setPhone(String? phone) async {
+    await api.setPhone(phone);
+    await load();
+  }
+
+  // ── Health ───────────────────────────────────────────────────────────────
+
+  bool canEditHealth(String personId) => personId == userId || isChild(personId) || isOwner;
+  HealthProfile? healthOf(String personId) => _data?.healthOf(personId);
+  List<Medicine> get medicines => _data?.medicines ?? const [];
+  List<DoseLog> get doses => _data?.doses ?? const [];
+  List<Vaccination> get vaccinations => _data?.vaccinations ?? const [];
+  List<Medicine> medicinesOf(String personId) => [for (final m in medicines) if (m.personId == personId) m];
+  List<DoseSlot> dosesToday() => dosesOn(familyToday(), medicines, doses, familyNow());
+  bool canEditMedicine(Medicine m) => m.createdBy == userId || isOwner || m.personId == userId;
+
+  /// Upcoming health visits (health-category calendar events), soonest first.
+  List<CalItem> healthVisits({bool past = false}) {
+    final now = familyNow();
+    final from = past ? dayOf(now).subtract(const Duration(days: 365)) : dayOf(now);
+    final to = past ? dayOf(now).add(const Duration(days: 1)) : dayOf(now).add(const Duration(days: 365));
+    final items = calendarItems(events: _data?.events ?? const [], pickups: const [], from: from, to: to)
+        .where((i) => i.category == EventCategory.health && (past ? i.end.isBefore(now) : !i.end.isBefore(now)))
+        .toList();
+    return past ? items.reversed.toList() : items;
+  }
+
+  Future<void> saveHealthProfile(HealthProfile h) async {
+    await api.saveHealthProfile(family.id, h);
+    await load();
+  }
+
+  Future<void> saveMedicine(Medicine m, {bool isNew = false}) async {
+    await api.saveMedicine(family.id, m, isNew: isNew);
+    await load();
+  }
+
+  Future<void> setMedicineActive(Medicine m, bool active) async {
+    await api.setMedicineActive(m.id, active);
+    await load();
+  }
+
+  Future<void> logDose(DoseSlot slot, DoseStatus? status) async {
+    await api.logDose(slot.medicine.id, slot.day, slot.time, status?.name);
+    await load();
+  }
+
+  Future<void> saveVaccination(Vaccination v, {bool isNew = false}) async {
+    await api.saveVaccination(family.id, v, isNew: isNew);
+    await load();
+  }
+
+  Future<void> deleteVaccination(Vaccination v) async {
+    await api.deleteVaccination(v.id);
+    await load();
+  }
+
   // ── Vault ────────────────────────────────────────────────────────────────
 
   final Map<String, Uint8List> _files = {};
@@ -378,4 +468,12 @@ String? vaultMime(String name) {
     'heif' => 'image/heif',
     _ => null,
   };
+}
+
+/// An adult or a child, for "For", "Belongs to" and Health person pickers.
+class Person {
+  const Person({required this.id, required this.name, required this.isChild});
+  final String id;
+  final String name;
+  final bool isChild;
 }

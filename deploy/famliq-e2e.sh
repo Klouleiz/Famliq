@@ -307,6 +307,93 @@ else:
     s, b, _ = rpc('delete_vault_document', {'p_doc': d2}, M['tok'])
     check('member: removes their private document', s in (200, 204), f'{s} {err_text(b)[:200]}')
 
+# 10. Health: children, phone numbers, health profiles, medicines and doses, vaccinations (skipped on older servers)
+s, b, _ = select(f'family_children?select=id&circle_id=eq.{fam}', O['tok'])
+if s == 404 or (s >= 400 and 'family_children' in err_text(b)):
+    print('SKIP  health checks (migration 20261128000400 not applied yet)')
+else:
+    s, ch, _ = rpc('save_family_child', {'p_circle': fam, 'p_child': None, 'p_name': 'Rounza', 'p_born_on': '2018-03-04'}, O['tok'])
+    check('owner: adds a child (no login)', s == 200 and isinstance(ch, str), f'{s} {err_text(ch)[:200]}')
+    s, b, _ = select(f'family_children?select=id,name&circle_id=eq.{fam}', M['tok'])
+    check('member: sees the child', s == 200 and [r['name'] for r in b] == ['Rounza'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = select(f'family_children?select=id&circle_id=eq.{fam}', X['tok'])
+    check('outsider: sees no children', s == 200 and b == [], f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('save_family_child', {'p_circle': fam, 'p_child': None, 'p_name': 'Future', 'p_born_on': '2099-01-01'}, O['tok'])
+    check('a birthday in the future is rejected', s >= 400)
+
+    s, b, _ = rpc('set_famliq_phone', {'p_phone': '+971 50 123 4567'}, M['tok'])
+    check('member: adds a phone number', s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('set_famliq_phone', {'p_phone': 'call me maybe'}, M['tok'])
+    check('a phone number must look like one', s >= 400)
+    s, b, _ = rpc('famliq_members', {'p_circle': fam}, O['tok'])
+    phones = {r['user_id']: r.get('phone') for r in b} if s == 200 else {}
+    check("owner: sees the member's phone for calls", phones.get(M['id']) == '+971 50 123 4567', f'{s} {err_text(b)[:200]}')
+
+    s, b, _ = rpc('save_health_profile', {'p_circle': fam, 'p_person': ch, 'p_blood_type': 'O+', 'p_born_on': '2018-03-04',
+        'p_height_cm': 128, 'p_weight_kg': 26, 'p_allergies': [' Peanuts', 'Penicillin', 'Peanuts'],
+        'p_doctor_name': 'Dr. Sara Haddad', 'p_doctor_phone': '+971 6 555 0100'}, M['tok'])
+    check("member: fills in the child's health profile", s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b, _ = select(f'health_profiles?select=allergies,blood_type&circle_id=eq.{fam}&person_id=eq.{ch}', O['tok'])
+    check('allergies are cleaned and de-duplicated', s == 200 and b and b[0]['allergies'] == ['Peanuts', 'Penicillin'] and b[0]['blood_type'] == 'O+', f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('save_health_profile', {'p_circle': fam, 'p_person': O['id'], 'p_blood_type': 'A+', 'p_born_on': None,
+        'p_height_cm': None, 'p_weight_kg': None, 'p_allergies': [], 'p_doctor_name': None, 'p_doctor_phone': None}, M['tok'])
+    check("member cannot edit the organizer's health profile", s >= 400)
+    s, b, _ = rpc('save_health_profile', {'p_circle': fam, 'p_person': M['id'], 'p_blood_type': 'B+', 'p_born_on': None,
+        'p_height_cm': 170, 'p_weight_kg': 65, 'p_allergies': [], 'p_doctor_name': None, 'p_doctor_phone': None}, M['tok'])
+    check('member: edits their own health profile', s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b, _ = select(f'health_profiles?select=person_id&circle_id=eq.{fam}', X['tok'])
+    check('outsider: sees no health profiles', s == 200 and b == [], f'{s} {err_text(b)[:200]}')
+
+    def med(tok, **kw):
+        p = {'p_circle': fam, 'p_medicine': None, 'p_person': ch, 'p_name': 'Vitamin D', 'p_dose': '1 drop',
+             'p_times': ['20:00', '08:00'], 'p_start_on': '2026-11-01', 'p_end_on': None, 'p_giver': M['id'], 'p_notes': None}
+        p.update(kw)
+        return rpc('save_medicine', p, tok)
+    s, m1, _ = med(M['tok'])
+    check('member: adds a daily medicine for the child', s == 200 and isinstance(m1, str), f'{s} {err_text(m1)[:200]}')
+    s, b, _ = select(f'medicines?select=times,giver_id&id=eq.{m1}', O['tok'])
+    check('times are sorted', s == 200 and b and b[0]['times'] == ['08:00', '20:00'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = med(M['tok'], p_times=['25:00'])
+    check('impossible times are rejected', s >= 400)
+    s, b, _ = med(M['tok'], p_giver=ch)
+    check('only an adult can be the one who gives it', s >= 400)
+    s, b, _ = med(X['tok'])
+    check('outsider: cannot add medicines', s >= 400)
+    s, now_text, _ = rpc('famliq_family_now', {'p_circle': fam}, O['tok'])
+    today = (now_text or '2026-01-01')[:10]
+    s, b, _ = rpc('log_medicine_dose', {'p_medicine': m1, 'p_on': today, 'p_time': '08:00', 'p_status': 'given'}, O['tok'])
+    check("owner: marks today's 08:00 dose given", s in (200, 204), f'{s} {err_text(b)[:200]}')
+    s, b, _ = select(f'medicine_doses?select=status,by_user&medicine_id=eq.{m1}', M['tok'])
+    check('member: sees it was given, and by whom', s == 200 and b and b[0]['status'] == 'given' and b[0]['by_user'] == O['id'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('log_medicine_dose', {'p_medicine': m1, 'p_on': today, 'p_time': '08:00', 'p_status': None}, M['tok'])
+    s2, b2, _ = select(f'medicine_doses?select=status&medicine_id=eq.{m1}', M['tok'])
+    check('a dose can be undone', s in (200, 204) and s2 == 200 and b2 == [], f'{s} {s2} {err_text(b2)[:200]}')
+    s, b, _ = rpc('log_medicine_dose', {'p_medicine': m1, 'p_on': '2020-01-01', 'p_time': '08:00', 'p_status': 'given'}, M['tok'])
+    check('doses older than two weeks cannot be marked', s >= 400)
+    s, b, _ = rpc('log_medicine_dose', {'p_medicine': m1, 'p_on': today, 'p_time': '08:00', 'p_status': 'given'}, X['tok'])
+    check('outsider: cannot mark doses', s >= 400)
+    s, b, _ = rpc('set_medicine_active', {'p_medicine': m1, 'p_active': False}, O['tok'])
+    check('owner: finishes the medicine', s in (200, 204), f'{s} {err_text(b)[:200]}')
+
+    s, v1, _ = rpc('save_vaccination', {'p_circle': fam, 'p_vaccination': None, 'p_person': ch, 'p_name': 'Flu 2026',
+        'p_given_on': None, 'p_due_on': '2026-12-15', 'p_notes': None}, M['tok'])
+    check('member: adds a due vaccination for the child', s == 200 and isinstance(v1, str), f'{s} {err_text(v1)[:200]}')
+    s, b, _ = rpc('save_vaccination', {'p_circle': fam, 'p_vaccination': None, 'p_person': ch, 'p_name': 'Nothing',
+        'p_given_on': None, 'p_due_on': None, 'p_notes': None}, M['tok'])
+    check('a vaccination needs a given or due date', s >= 400)
+
+    s, e9, _ = rpc('save_famliq_event', {'p_circle': fam, 'p_event': None, 'p_title': 'Dentist', 'p_category': 'health',
+        'p_local_start': '2026-12-02T10:00:00', 'p_local_end': '2026-12-02T10:30:00', 'p_all_day': False,
+        'p_location': 'Smile Clinic', 'p_notes': None, 'p_driver': M['id'], 'p_for': [ch], 'p_repeat': 'none'}, M['tok'])
+    check('a visit (event) can be for a child', s == 200 and isinstance(e9, str), f'{s} {err_text(e9)[:200]}')
+
+    s, b, _ = rpc('delete_family_child', {'p_child': ch}, M['tok'])
+    check('a member who did not add the child cannot remove them', s >= 400)
+    s, b, _ = rpc('delete_family_child', {'p_child': ch}, O['tok'])
+    s2, b2, _ = select(f'medicines?select=id&circle_id=eq.{fam}', O['tok'])
+    s3, b3, _ = select(f'vaccinations?select=id&circle_id=eq.{fam}', O['tok'])
+    check("owner: removes the child, and their health records go too", s in (200, 204) and b2 == [] and b3 == [], f'{s} {err_text(b)[:200]} {b2} {b3}')
+
 passed = sum(results); total = len(results)
 print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
 PY

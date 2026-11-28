@@ -21,6 +21,8 @@ class HomeTab extends StatefulWidget {
     required this.onAddFamily,
     required this.onOpenCalendar,
     required this.onOpenItem,
+    required this.onOpenHealth,
+    required this.onOpenVault,
   });
   final FamilyController family;
   final VoidCallback onOpenNotifications;
@@ -29,6 +31,8 @@ class HomeTab extends StatefulWidget {
   final VoidCallback onAddFamily;
   final VoidCallback onOpenCalendar;
   final void Function(CalItem item) onOpenItem;
+  final VoidCallback onOpenHealth;
+  final VoidCallback onOpenVault;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -183,6 +187,21 @@ class _HomeTabState extends State<HomeTab> {
           caption: 'Family',
         )),
       ]),
+      const SizedBox(height: 12),
+      Row(children: [
+        _Section(icon: Icons.calendar_month_outlined, color: FamliqColors.info, label: 'Calendar', onTap: widget.onOpenCalendar),
+        const SizedBox(width: 10),
+        _Section(icon: Icons.monitor_heart_outlined, color: FamliqColors.danger, label: 'Health', onTap: widget.onOpenHealth),
+        const SizedBox(width: 10),
+        _Section(icon: Icons.shield_outlined, color: FamliqColors.accent, label: 'Vault', onTap: widget.onOpenVault),
+        const SizedBox(width: 10),
+        _Section(
+          icon: Icons.account_balance_wallet_outlined,
+          color: FamliqColors.success,
+          label: 'Pay',
+          onTap: () => showMessage(context, 'Pay tracker is coming next.'),
+        ),
+      ]),
       GroupHeading('Family', trailing: TextButton(onPressed: widget.onOpenFamily, child: const Text('See all'))),
       SizedBox(
         height: 64,
@@ -316,4 +335,26 @@ class _StatTile extends StatelessWidget {
       ]),
     );
   }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.icon, required this.color, required this.label, required this.onTap});
+  final IconData icon;
+  final Color color;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: SoftCard(
+          onTap: onTap,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          child: Column(children: [
+            IconBadge(icon, color: color, size: 40),
+            const SizedBox(height: 6),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      );
 }

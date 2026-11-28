@@ -39,10 +39,9 @@ class _VaultFolderScreenState extends State<VaultFolderScreen> {
             final scheme = Theme.of(context).colorScheme;
             final docs = f.vault.where((d) => d.folder == widget.folder).toList()
               ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-            final members = f.data?.members ?? const <Member>[];
             final owners = <String?>[
-              for (final m in members)
-                if (docs.any((d) => d.belongsTo == m.userId)) m.userId,
+              for (final p in f.people)
+                if (docs.any((d) => d.belongsTo == p.id)) p.id,
               if (docs.any((d) => d.belongsTo == null)) null,
             ];
             final shown = owners.where((o) => _person == null || (o ?? '') == _person).toList();

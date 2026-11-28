@@ -4,6 +4,7 @@ import '../data/models.dart';
 import '../state/family_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/people.dart';
 import '../widgets/vault_widgets.dart';
 import 'vault_add.dart';
 
@@ -103,7 +104,6 @@ class _VaultDetailsScreenState extends State<VaultDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final members = f.data?.members ?? const <Member>[];
     final picked = widget.picked;
     return Scaffold(
       appBar: SubPageBar(
@@ -149,17 +149,12 @@ class _VaultDetailsScreenState extends State<VaultDetailsScreen> {
         ),
         const SizedBox(height: 12),
         _label(context, 'Belongs to'),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < members.length; i++)
-            ChoiceChip(
-              avatar: Icon(Icons.person_rounded, size: 18, color: FamliqColors.people[i % FamliqColors.people.length]),
-              label: Text(members[i].userId == f.userId ? 'Me' : f.nameFor(members[i].userId)),
-              selected: _belongsTo == members[i].userId,
-              showCheckmark: false,
-              selectedColor: scheme.secondaryContainer,
-              onSelected: _busy ? null : (_) => setState(() => _belongsTo = members[i].userId),
-            ),
-          ChoiceChip(
+        PeopleChips(
+          family: f,
+          selected: {if (_belongsTo != null) _belongsTo!},
+          enabled: !_busy,
+          onChanged: (sel) => setState(() => _belongsTo = sel.first),
+          extra: ChoiceChip(
             avatar: const Icon(Icons.home_outlined, size: 18),
             label: const Text('Whole family'),
             selected: _belongsTo == null,
@@ -167,7 +162,7 @@ class _VaultDetailsScreenState extends State<VaultDetailsScreen> {
             selectedColor: scheme.secondaryContainer,
             onSelected: _busy ? null : (_) => setState(() => _belongsTo = null),
           ),
-        ]),
+        ),
         const SizedBox(height: 16),
         _label(context, 'Folder'),
         Wrap(spacing: 8, runSpacing: 8, children: [

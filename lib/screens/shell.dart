@@ -12,6 +12,8 @@ import 'calendar_screen.dart';
 import 'event_detail_screen.dart';
 import 'event_editor_screen.dart';
 import 'family_tab.dart';
+import 'health/health_screens.dart';
+import 'health/medicine_screens.dart';
 import 'home_tab.dart';
 import 'members_screen.dart';
 import 'more_tab.dart';
@@ -40,6 +42,7 @@ class _MainShellState extends State<MainShell> {
   void _openNotifications() => _push(NotificationsScreen(family: f));
   void _openMembers() => _push(MembersScreen(family: f));
   void _openCalendar() => _push(CalendarScreen(family: f));
+  void _openHealth() => _push(HealthHomeScreen(family: f));
   void _openItem(CalItem item) {
     final doc = item.document;
     _push(doc != null ? VaultDocumentScreen(family: f, docId: doc.id) : EventDetailScreen(family: f, item: item));
@@ -95,6 +98,13 @@ class _MainShellState extends State<MainShell> {
             const SizedBox(height: 14),
             MenuGroup(children: [
               MenuRow(
+                icon: Icons.medication_outlined,
+                color: FamliqColors.danger,
+                title: 'Add a medicine',
+                subtitle: 'With daily times and who gives it',
+                onTap: () => Navigator.of(sheet).pop('medicine'),
+              ),
+              MenuRow(
                 icon: Icons.event_available_outlined,
                 color: FamliqColors.info,
                 title: 'Add an event',
@@ -136,6 +146,8 @@ class _MainShellState extends State<MainShell> {
     );
     if (!mounted) return;
     switch (action) {
+      case 'medicine':
+        await openMedicineEditor(context, f);
       case 'event':
         await _addEvent();
       case 'assign':
@@ -161,12 +173,15 @@ class _MainShellState extends State<MainShell> {
             onAddFamily: _addFamily,
             onOpenCalendar: _openCalendar,
             onOpenItem: _openItem,
+            onOpenHealth: _openHealth,
+            onOpenVault: () => setState(() => _tab = 2),
           ),
           FamilyTab(
             family: f,
             onOpenMembers: _openMembers,
             onOpenHome: () => setState(() => _tab = 0),
             onOpenCalendar: _openCalendar,
+            onOpenHealth: _openHealth,
           ),
           VaultTab(family: f),
           MoreTab(family: f, theme: widget.theme, onOpenNotifications: _openNotifications),

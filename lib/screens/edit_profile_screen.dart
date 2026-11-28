@@ -15,12 +15,14 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late final _name = TextEditingController(text: widget.family.myName ?? '');
+  late final _phone = TextEditingController(text: widget.family.phoneOf(widget.family.userId) ?? '');
   bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
     _name.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
@@ -31,7 +33,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       return;
     }
     setState(() => _error = null);
-    final ok = await guarded(context, setBusy: (b) => setState(() => _busy = b), () => widget.family.setName(name));
+    final phone = _phone.text.trim();
+    final oldPhone = widget.family.phoneOf(widget.family.userId) ?? '';
+    final ok = await guarded(context, setBusy: (b) => setState(() => _busy = b), () async {
+      await widget.family.setName(name);
+      if (phone != oldPhone) await widget.family.setPhone(phone.isEmpty ? null : phone);
+    });
     if (ok && mounted) {
       showMessage(context, 'Saved. Your family will see “$name”.');
       Navigator.of(context).pop();
@@ -68,6 +75,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           maxLength: 40,
           decoration: InputDecoration(hintText: 'What your family calls you', errorText: _error, counterText: ''),
           onSubmitted: (_) => _save(),
+        ),
+        const SizedBox(height: 14),
+        _label(context, 'Phone (optional)'),
+        TextField(
+          controller: _phone,
+          enabled: f.namesSupported && !_busy,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            hintText: '+971 50 123 4567',
+            helperText: 'Your family can call you from emergency cards.',
+          ),
         ),
         const SizedBox(height: 14),
         _label(context, 'Email'),

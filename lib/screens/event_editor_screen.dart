@@ -6,13 +6,31 @@ import '../state/family_controller.dart';
 import '../theme.dart';
 import '../widgets/calendar_widgets.dart';
 import '../widgets/common.dart';
+import '../widgets/people.dart';
 
 /// CA4 — New event / Edit event. Times are the family's wall time.
 class EventEditorScreen extends StatefulWidget {
-  const EventEditorScreen({super.key, required this.family, this.event, this.day});
+  const EventEditorScreen({
+    super.key,
+    required this.family,
+    this.event,
+    this.day,
+    this.category,
+    this.forIds,
+    this.titleSuggestions = const [],
+    this.screenTitle,
+  });
   final FamilyController family;
   final FamilyEvent? event;
   final DateTime? day;
+
+  /// Presets for a new event (e.g. a health visit).
+  final EventCategory? category;
+  final Set<String>? forIds;
+
+  /// Quick titles shown as chips under the title field (e.g. 'Dentist').
+  final List<String> titleSuggestions;
+  final String? screenTitle;
 
   @override
   State<EventEditorScreen> createState() => _EventEditorScreenState();
@@ -24,8 +42,8 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
   late final _title = TextEditingController(text: _e?.title ?? '');
   late final _location = TextEditingController(text: _e?.location ?? '');
   late final _notes = TextEditingController(text: _e?.notes ?? '');
-  late EventCategory _category = _e?.category ?? EventCategory.family;
-  late final Set<String> _for = {...?_e?.forIds};
+  late EventCategory _category = _e?.category ?? widget.category ?? EventCategory.family;
+  late final Set<String> _for = {...?_e?.forIds, ...?(_e == null ? widget.forIds : null)};
   late DateTime _day = dayOf(_e?.start ?? widget.day ?? f.familyNow());
   late TimeOfDay _start = _initialStart();
   late TimeOfDay _end = _initialEnd();
@@ -173,12 +191,11 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final members = f.data?.members ?? const <Member>[];
     final conflicts = _driverConflicts;
     String fmt(TimeOfDay t) => clock(DateTime.utc(2000, 1, 1, t.hour, t.minute));
     return Scaffold(
       appBar: SubPageBar(
-        title: _e == null ? 'New event' : 'Edit event',
+        title: _e == null ? (widget.screenTitle ?? 'New event') : 'Edit event',
         close: true,
         action: _busy
             ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2))
@@ -195,19 +212,23 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
           decoration: InputDecoration(hintText: 'Title, e.g. Swimming lesson', errorText: _error, counterText: ''),
         ),
         const SizedBox(height: 10),
+        if (widget.titleSuggestions.isNotEmpty && _e == null) ...[
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final t in widget.titleSuggestions)
+              ActionChip(label: Text(t), onPressed: _busy ? null : () => setState(() => _title.text = t)),
+          ]),
+          const SizedBox(height: 14),
+        ],
         _label(context, 'For'),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < members.length; i++)
-            FilterChip(
-              avatar: Icon(Icons.person_rounded, size: 18, color: FamliqColors.people[i % FamliqColors.people.length]),
-              label: Text(members[i].userId == f.userId ? 'Me' : f.nameFor(members[i].userId)),
-              selected: _for.contains(members[i].userId),
-              showCheckmark: false,
-              selectedColor: scheme.secondaryContainer,
-              side: BorderSide(color: _for.contains(members[i].userId) ? scheme.primary : scheme.outlineVariant),
-              onSelected: (on) => setState(() => on ? _for.add(members[i].userId) : _for.remove(members[i].userId)),
-            ),
-        ]),
+        PeopleChips(
+          family: f,
+          multi: true,
+          selected: _for,
+          enabled: !_busy,
+          onChanged: (next) => setState(() => _for
+            ..clear()
+            ..addAll(next)),
+        ),
         const SizedBox(height: 14),
         _label(context, 'Type'),
         Wrap(spacing: 8, runSpacing: 8, children: [

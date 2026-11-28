@@ -13,6 +13,9 @@ import 'package:famliq/screens/members_screen.dart';
 import 'package:famliq/screens/notifications_screen.dart';
 import 'package:famliq/screens/privacy_screen.dart';
 import 'package:famliq/screens/settings_screen.dart';
+import 'package:famliq/screens/health/health_screens.dart';
+import 'package:famliq/screens/health/medicine_screens.dart';
+import 'package:famliq/screens/members_screen.dart';
 import 'package:famliq/screens/shell.dart';
 import 'package:famliq/screens/vault_details_screen.dart';
 import 'package:famliq/screens/vault_document_screen.dart';
@@ -111,4 +114,13 @@ void main() {
   testWidgets('24 vault renewals', (t) => shot(t, '24-vault-renewals', VaultRenewalsScreen(family: previewFamily())));
   testWidgets('25 vault empty',
       (t) => shot(t, '25-vault-empty', MainShell(family: previewFamily(vault: false), theme: theme(), initialTab: 2)));
+  testWidgets('26 health', (t) => shot(t, '26-health', HealthHomeScreen(family: previewFamily())));
+  testWidgets('27 person health', (t) => shot(t, '27-person-health', PersonHealthScreen(family: previewFamily(), personId: 'k-rounza')));
+  testWidgets('28 medicine', (t) => shot(t, '28-medicine', MedicineDetailScreen(family: previewFamily(), medicineId: 'm1')));
+  testWidgets('29 add medicine', (t) => shot(t, '29-add-medicine', MedicineEditorScreen(family: previewFamily())));
+  testWidgets('30 emergency card', (t) => shot(t, '30-emergency-card', EmergencyCardScreen(family: previewFamily(), personId: 'k-rounza')));
+  testWidgets('31 vaccinations', (t) => shot(t, '31-vaccinations', VaccinationsScreen(family: previewFamily(), personId: 'k-rounza')));
+  testWidgets('32 members with children', (t) => shot(t, '32-members', MembersScreen(family: previewFamily())));
+  testWidgets('33 home sections', (t) => shot(t, '33-home', MainShell(family: previewFamily(), theme: theme())));
+  testWidgets('34 health empty', (t) => shot(t, '34-health-empty', HealthHomeScreen(family: previewFamily(health: false, events: false))));
 }

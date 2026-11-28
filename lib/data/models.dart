@@ -59,7 +59,7 @@ class Invite {
 }
 
 class Member {
-  const Member({required this.userId, this.displayName, this.email, this.isOwner = false, this.joinedAt});
+  const Member({required this.userId, this.displayName, this.email, this.isOwner = false, this.joinedAt, this.phone});
   final String userId;
 
   /// Name chosen in Edit profile (null until set, or on servers without profiles).
@@ -70,6 +70,9 @@ class Member {
   final bool isOwner;
   final DateTime? joinedAt;
 
+  /// Optional, shared with the family for calls (emergency card).
+  final String? phone;
+
   bool get hasName => (displayName ?? '').trim().isNotEmpty;
 
   /// Accepts both famliq_members() rows and plain circle_members rows.
@@ -79,6 +82,7 @@ class Member {
         email: row['email'] as String?,
         isOwner: row['is_owner'] == true,
         joinedAt: _date(row['joined_at']),
+        phone: row['phone'] as String?,
       );
 }
 
@@ -267,6 +271,159 @@ class VaultDoc {
   }
 }
 
+/// A child in the family: no login of their own (Kids mode comes later).
+class FamilyChild {
+  const FamilyChild({required this.id, required this.name, this.bornOn, this.createdBy});
+  final String id;
+  final String name;
+  final DateTime? bornOn;
+  final String? createdBy;
+
+  int? ageOn(DateTime today) {
+    final b = bornOn;
+    if (b == null) return null;
+    var years = today.year - b.year;
+    if (today.month < b.month || (today.month == b.month && today.day < b.day)) years--;
+    return years < 0 ? 0 : years;
+  }
+
+  factory FamilyChild.fromRow(Map<String, dynamic> row) => FamilyChild(
+        id: row['id'] as String,
+        name: (row['name'] as String?) ?? '',
+        bornOn: _day(row['born_on']),
+        createdBy: row['created_by'] as String?,
+      );
+}
+
+/// HE2/HE14 — health details for one person (adult or child).
+class HealthProfile {
+  const HealthProfile({
+    required this.personId,
+    this.bloodType,
+    this.bornOn,
+    this.heightCm,
+    this.weightKg,
+    this.allergies = const [],
+    this.doctorName,
+    this.doctorPhone,
+  });
+  final String personId;
+  final String? bloodType;
+  final DateTime? bornOn;
+  final double? heightCm;
+  final double? weightKg;
+  final List<String> allergies;
+  final String? doctorName;
+  final String? doctorPhone;
+
+  factory HealthProfile.fromRow(Map<String, dynamic> row) => HealthProfile(
+        personId: row['person_id'] as String,
+        bloodType: row['blood_type'] as String?,
+        bornOn: _day(row['born_on']),
+        heightCm: (row['height_cm'] as num?)?.toDouble(),
+        weightKg: (row['weight_kg'] as num?)?.toDouble(),
+        allergies: ((row['allergies'] as List?) ?? const []).cast<String>(),
+        doctorName: row['doctor_name'] as String?,
+        doctorPhone: row['doctor_phone'] as String?,
+      );
+}
+
+/// HE3/HE4 — a medicine with daily times ('HH:MM'); no times means "as needed".
+class Medicine {
+  const Medicine({
+    required this.id,
+    required this.personId,
+    required this.name,
+    this.dose,
+    this.times = const [],
+    required this.startOn,
+    this.endOn,
+    this.giverId,
+    this.notes,
+    this.active = true,
+    this.createdBy,
+  });
+  final String id;
+  final String personId;
+  final String name;
+  final String? dose;
+  final List<String> times;
+  final DateTime startOn;
+  final DateTime? endOn;
+  final String? giverId;
+  final String? notes;
+  final bool active;
+  final String? createdBy;
+
+  bool get asNeeded => times.isEmpty;
+
+  /// Taken on [day] (UTC-naive date)?
+  bool runsOn(DateTime day) => active && !day.isBefore(startOn) && (endOn == null || !day.isAfter(endOn!));
+
+  /// Finished: switched off, or past its last day.
+  bool finishedBy(DateTime today) => !active || (endOn != null && today.isAfter(endOn!));
+
+  factory Medicine.fromRow(Map<String, dynamic> row) => Medicine(
+        id: row['id'] as String,
+        personId: row['person_id'] as String,
+        name: (row['name'] as String?) ?? '',
+        dose: row['dose'] as String?,
+        times: ((row['times'] as List?) ?? const []).cast<String>(),
+        startOn: _day(row['start_on']) ?? DateTime.utc(2000),
+        endOn: _day(row['end_on']),
+        giverId: row['giver_id'] as String?,
+        notes: row['notes'] as String?,
+        active: row['active'] != false,
+        createdBy: row['created_by'] as String?,
+      );
+}
+
+enum DoseStatus { given, skipped }
+
+class DoseLog {
+  const DoseLog({required this.medicineId, required this.on, required this.time, required this.status, this.byUser});
+  final String medicineId;
+  final DateTime on;
+  final String time;
+  final DoseStatus status;
+  final String? byUser;
+
+  factory DoseLog.fromRow(Map<String, dynamic> row) => DoseLog(
+        medicineId: row['medicine_id'] as String,
+        on: _day(row['dose_on']) ?? DateTime.utc(2000),
+        time: (row['dose_time'] as String?) ?? '00:00',
+        status: row['status'] == 'skipped' ? DoseStatus.skipped : DoseStatus.given,
+        byUser: row['by_user'] as String?,
+      );
+}
+
+/// HE11/HE15 — a vaccination: given (done) and/or due (next dose).
+class Vaccination {
+  const Vaccination({required this.id, required this.personId, required this.name, this.givenOn, this.dueOn, this.notes});
+  final String id;
+  final String personId;
+  final String name;
+  final DateTime? givenOn;
+  final DateTime? dueOn;
+  final String? notes;
+
+  factory Vaccination.fromRow(Map<String, dynamic> row) => Vaccination(
+        id: row['id'] as String,
+        personId: row['person_id'] as String,
+        name: (row['name'] as String?) ?? '',
+        givenOn: _day(row['given_on']),
+        dueOn: _day(row['due_on']),
+        notes: row['notes'] as String?,
+      );
+}
+
+/// 'YYYY-MM-DD' → UTC-naive date.
+DateTime? _day(Object? value) {
+  final text = value as String?;
+  if (text == null || text.length < 10) return null;
+  return parseWall('${text.substring(0, 10)} 00:00');
+}
+
 /// 'YYYY-MM-DD HH24:MI' family wall time → UTC-naive DateTime (no device-timezone or DST shifts).
 DateTime? parseWall(String? text) {
   if (text == null) return null;
@@ -283,6 +440,11 @@ class FamilySnapshot {
     required this.invites,
     this.events = const [],
     this.vault = const [],
+    this.children = const [],
+    this.health = const [],
+    this.medicines = const [],
+    this.doses = const [],
+    this.vaccinations = const [],
     this.clockOffset = Duration.zero,
   });
   final List<Pickup> pickups;
@@ -292,6 +454,27 @@ class FamilySnapshot {
 
   /// Vault documents this adult can see in the family.
   final List<VaultDoc> vault;
+  final List<FamilyChild> children;
+  final List<HealthProfile> health;
+  final List<Medicine> medicines;
+
+  /// Dose marks from the last week or so.
+  final List<DoseLog> doses;
+  final List<Vaccination> vaccinations;
+
+  FamilyChild? child(String id) {
+    for (final c in children) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  HealthProfile? healthOf(String personId) {
+    for (final h in health) {
+      if (h.personId == personId) return h;
+    }
+    return null;
+  }
 
   /// Family wall time minus this device's wall time (0 when the phone is in the family's timezone).
   final Duration clockOffset;
@@ -311,6 +494,8 @@ class FamilySnapshot {
 
   /// A person's name for lists: their chosen name, else the invite email (owners only), else their role.
   String nameFor(String userId, {required String ownerId}) {
+    final kid = child(userId);
+    if (kid != null) return kid.name;
     final m = member(userId);
     if (m != null && m.hasName) return m.displayName!.trim();
     for (final invite in invites) {
@@ -331,7 +516,9 @@ class FamilySnapshot {
   /// Tint for a member's avatar: stable by their position in the list.
   int colorIndex(String userId) {
     final i = members.indexWhere((m) => m.userId == userId);
-    return i < 0 ? 0 : i;
+    if (i >= 0) return i;
+    final c = children.indexWhere((k) => k.id == userId);
+    return c < 0 ? 0 : members.length + c;
   }
 }
 

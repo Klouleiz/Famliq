@@ -454,3 +454,44 @@ class GroupHeading extends StatelessWidget {
         ]),
       );
 }
+
+/// Pill segmented control (Active / Finished, Upcoming / Past …).
+class Segmented extends StatelessWidget {
+  const Segmented({super.key, required this.labels, required this.index, required this.onChanged});
+  final List<String> labels;
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SoftCard(
+      padding: const EdgeInsets.all(5),
+      child: Row(children: [
+        for (var i = 0; i < labels.length; i++)
+          Expanded(
+            child: GestureDetector(
+              onTap: () => onChanged(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                decoration: BoxDecoration(
+                  color: index == i ? FamliqColors.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(labels[i],
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: index == i ? Colors.white : scheme.onSurfaceVariant,
+                    )),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}

@@ -8,7 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// A fictional family for widget tests and screen previews. Nothing here touches the network.
 FamilyController previewFamily(
-    {bool owner = true, bool named = true, DateTime? now, bool events = true, bool vault = true}) {
+    {bool owner = true, bool named = true, DateTime? now, bool events = true, bool vault = true, bool health = true}) {
   final t = now ?? DateTime.now();
   final today = DateTime.utc(t.year, t.month, t.day);
   String wall(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
@@ -53,9 +53,50 @@ FamilyController previewFamily(
         FamilyEvent(id: 'e3', title: 'School drop-off', category: EventCategory.school,
             start: today.add(const Duration(hours: 7, minutes: 30)), end: today.add(const Duration(hours: 8)),
             driverId: ownerId, weekly: true, createdBy: ownerId),
+        FamilyEvent(id: 'e5', title: 'Dentist check-up', category: EventCategory.health,
+            start: today.add(const Duration(days: 3, hours: 10)), end: today.add(const Duration(days: 3, hours: 10, minutes: 30)),
+            location: 'Smile Clinic', driverId: 'u-maya', forIds: const ['k-rounza'], createdBy: ownerId),
         FamilyEvent(id: 'e4', title: 'Grandma visits', category: EventCategory.family,
             start: today.add(const Duration(days: 2)), end: today.add(const Duration(days: 2, hours: 23, minutes: 59)),
             allDay: true, createdBy: ownerId),
+      ],
+    ],
+    children: [
+      if (health) FamilyChild(id: 'k-rounza', name: 'Rounza', bornOn: DateTime.utc(2018, 3, 4), createdBy: ownerId),
+    ],
+    health: [
+      if (health) ...[
+        const HealthProfile(personId: 'k-rounza', bloodType: 'O+', heightCm: 128, weightKg: 26,
+            allergies: ['Peanuts', 'Penicillin'], doctorName: 'Dr. Sara Haddad', doctorPhone: '+971 6 555 0100'),
+        const HealthProfile(personId: ownerId, bloodType: 'A+', allergies: []),
+      ],
+    ],
+    medicines: [
+      if (health) ...[
+        Medicine(id: 'm1', personId: 'k-rounza', name: 'Vitamin D', dose: '1 drop', times: const ['20:00'],
+            startOn: today.subtract(const Duration(days: 20)), giverId: 'u-maya', createdBy: ownerId),
+        Medicine(id: 'm2', personId: ownerId, name: 'Blood pressure tablet', dose: '1 tablet', times: const ['08:00'],
+            startOn: today.subtract(const Duration(days: 60)), giverId: ownerId, createdBy: ownerId),
+        Medicine(id: 'm3', personId: 'u-maya', name: 'Iron', dose: '1 tablet', times: const ['21:00'],
+            startOn: today.subtract(const Duration(days: 10)), endOn: today.add(const Duration(days: 4)),
+            giverId: 'u-maya', createdBy: 'u-maya'),
+        Medicine(id: 'm4', personId: 'k-rounza', name: 'Antibiotic', dose: '5 ml', times: const ['08:00', '14:00', '20:00'],
+            startOn: today.subtract(const Duration(days: 12)), endOn: today.subtract(const Duration(days: 5)), createdBy: ownerId),
+      ],
+    ],
+    doses: [
+      if (health) ...[
+        DoseLog(medicineId: 'm2', on: today, time: '08:00', status: DoseStatus.given, byUser: ownerId),
+        for (var i = 1; i <= 6; i++)
+          DoseLog(medicineId: 'm1', on: today.subtract(Duration(days: i)), time: '20:00',
+              status: i == 4 ? DoseStatus.skipped : DoseStatus.given, byUser: 'u-maya'),
+      ],
+    ],
+    vaccinations: [
+      if (health) ...[
+        Vaccination(id: 'v1', personId: 'k-rounza', name: 'Flu', dueOn: today.add(const Duration(days: 20))),
+        Vaccination(id: 'v2', personId: 'k-rounza', name: 'MMR booster', givenOn: DateTime.utc(2022, 3, 12)),
+        Vaccination(id: 'v3', personId: 'k-rounza', name: 'Tetanus', givenOn: DateTime.utc(2021, 9, 4)),
       ],
     ],
     vault: [
