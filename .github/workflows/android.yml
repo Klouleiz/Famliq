@@ -83,8 +83,14 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Unit tests
+      - name: Unit and widget tests
         run: flutter test
+
+      - name: Screen previews (PNG)
+        continue-on-error: true
+        run: |
+          flutter test tool/preview_test.dart --update-goldens
+          ls -la tool/previews
 
       - name: Build release APK
         run: |
@@ -105,11 +111,13 @@ jobs:
 
       - name: Publish APK to the apk branch
         run: |
-          mkdir -p /tmp/apk && cp Famliq.apk /tmp/apk/ && cd /tmp/apk
+          mkdir -p /tmp/apk/previews && cp Famliq.apk /tmp/apk/
+          cp tool/previews/*.png /tmp/apk/previews/ 2>/dev/null || true
+          cd /tmp/apk
           git init -q -b apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Famliq.apk
+          git add -A
           git commit -qm "Famliq APK from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" apk
 

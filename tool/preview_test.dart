@@ -1,0 +1,74 @@
+// Renders screen previews as PNGs (Roboto stands in for Inter here). Run in CI:
+//   flutter test tool/preview_test.dart --update-goldens
+// Output: tool/previews/*.png
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:famliq/screens/edit_profile_screen.dart';
+import 'package:famliq/screens/help_screen.dart';
+import 'package:famliq/screens/members_screen.dart';
+import 'package:famliq/screens/notifications_screen.dart';
+import 'package:famliq/screens/privacy_screen.dart';
+import 'package:famliq/screens/settings_screen.dart';
+import 'package:famliq/screens/shell.dart';
+import 'package:famliq/state/app_settings.dart';
+import 'package:famliq/theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../test/support/preview_data.dart';
+
+Future<void> _loadFonts() async {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null) return;
+  final dir = Directory('$root/bin/cache/artifacts/material_fonts');
+  if (!dir.existsSync()) return;
+  Future<ByteData> bytes(File f) async => ByteData.view((await f.readAsBytes()).buffer);
+  final files = dir.listSync().whereType<File>().toList();
+  final roboto = FontLoader('Roboto');
+  for (final f in files.where((f) => f.uri.pathSegments.last.startsWith('Roboto-') && f.path.endsWith('.ttf'))) {
+    roboto.addFont(bytes(f));
+  }
+  await roboto.load();
+  final icons = files.where((f) => f.uri.pathSegments.last.startsWith('MaterialIcons-Regular'));
+  if (icons.isNotEmpty) {
+    final loader = FontLoader('MaterialIcons')..addFont(bytes(icons.first));
+    await loader.load();
+  }
+}
+
+void main() {
+  Future<void> shot(WidgetTester tester, String name, Widget home, {Brightness brightness = Brightness.light}) async {
+    await tester.runAsync(_loadFonts);
+    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: famliqTheme(Brightness.light, webFonts: false),
+      darkTheme: famliqTheme(Brightness.dark, webFonts: false),
+      themeMode: brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+      home: home,
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('previews/$name.png'));
+  }
+
+  ThemeController theme() => ThemeController(ThemeMode.light);
+
+  testWidgets('01 home', (t) => shot(t, '01-home', MainShell(family: previewFamily(), theme: theme())));
+  testWidgets('02 family', (t) => shot(t, '02-family', MainShell(family: previewFamily(), theme: theme(), initialTab: 1)));
+  testWidgets('03 vault', (t) => shot(t, '03-vault', MainShell(family: previewFamily(), theme: theme(), initialTab: 2)));
+  testWidgets('04 more', (t) => shot(t, '04-more', MainShell(family: previewFamily(), theme: theme(), initialTab: 3)));
+  testWidgets('05 notifications', (t) => shot(t, '05-notifications', NotificationsScreen(family: previewFamily())));
+  testWidgets('06 members', (t) => shot(t, '06-members', MembersScreen(family: previewFamily())));
+  testWidgets('07 edit profile', (t) => shot(t, '07-edit-profile', EditProfileScreen(family: previewFamily())));
+  testWidgets('08 settings', (t) => shot(t, '08-settings', SettingsScreen(family: previewFamily(), theme: theme())));
+  testWidgets('09 privacy', (t) => shot(t, '09-privacy', PrivacyScreen(family: previewFamily())));
+  testWidgets('10 help', (t) => shot(t, '10-help', HelpScreen(family: previewFamily())));
+  testWidgets('11 more dark', (t) => shot(t, '11-more-dark',
+      MainShell(family: previewFamily(), theme: ThemeController(ThemeMode.dark), initialTab: 3),
+      brightness: Brightness.dark));
+  testWidgets('12 member view', (t) => shot(t, '12-more-member', MainShell(family: previewFamily(owner: false), theme: theme(), initialTab: 3)));
+}

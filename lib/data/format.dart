@@ -38,3 +38,34 @@ bool looksLikeEmail(String value) =>
 
 bool looksLikeInviteCode(String value) =>
     RegExp(r'^[0-9A-F]{16}$').hasMatch(value.replaceAll(RegExp(r'[\s-]'), '').toUpperCase());
+
+/// Notification time like the handoff: '2m', '18m', '09:00' today, 'Thu' this week, else '28 Nov'.
+String shortAgo(DateTime when, DateTime now) {
+  final t = when.toLocal();
+  final n = now.toLocal();
+  final diff = n.difference(t);
+  if (diff.inMinutes < 1) return 'now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m';
+  if (sameDay(t, n)) return '${two(t.hour)}:${two(t.minute)}';
+  if (diff.inDays < 6) return _weekdays[t.weekday - 1];
+  return '${t.day} ${_months[t.month - 1]}';
+}
+
+bool sameDay(DateTime a, DateTime b) {
+  final x = a.toLocal();
+  final y = b.toLocal();
+  return x.year == y.year && x.month == y.month && x.day == y.day;
+}
+
+/// 'Good morning' until 12:00, 'Good afternoon' until 18:00, then 'Good evening'.
+String greeting(DateTime now) {
+  final h = now.toLocal().hour;
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+String friendlyDay(DateTime when) {
+  final t = when.toLocal();
+  return '${t.day} ${_months[t.month - 1]}';
+}

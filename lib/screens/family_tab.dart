@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+
+import '../data/format.dart';
+import '../data/models.dart';
+import '../state/family_controller.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/invite_flow.dart';
+
+/// FA1 — Family: everyone at a glance, then the things you do together.
+class FamilyTab extends StatelessWidget {
+  const FamilyTab({super.key, required this.family, required this.onOpenMembers, required this.onOpenHome});
+  final FamilyController family;
+  final VoidCallback onOpenMembers;
+  final VoidCallback onOpenHome;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: family,
+        builder: (context, _) {
+          final data = family.data;
+          final now = DateTime.now();
+          final pending = data?.invites.where((i) => i.stateAt(now) == InviteState.pending).toList() ?? const <Invite>[];
+          return RefreshIndicator(
+            onRefresh: family.load,
+            child: PageBody(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, tabBarClearance),
+              children: [
+                PageTitle('Family',
+                    action: family.isOwner
+                        ? RoundIconButton(
+                            icon: Icons.add_rounded,
+                            tooltip: 'Invite family',
+                            onPressed: () => startInvite(context, family),
+                          )
+                        : null),
+                if (data == null)
+                  const Padding(padding: EdgeInsets.only(top: 100), child: Center(child: CircularProgressIndicator()))
+                else ...[
+                  _grid(context, data, pending),
+                  const GroupHeading('Together'),
+                  MenuGroup(children: [
+                    MenuRow(
+                      icon: Icons.directions_car_outlined,
+                      title: 'School pickups',
+                      subtitle: _pickupSummary(data),
+                      onTap: onOpenHome,
+                    ),
+                    const MenuRow(
+                      icon: Icons.calendar_month_outlined,
+                      color: FamliqColors.info,
+                      title: 'Family calendar',
+                      subtitle: 'Events, school and activities',
+                      trailing: SoonPill(),
+                    ),
+                    MenuRow(
+                      icon: Icons.group_outlined,
+                      color: FamliqColors.success,
+                      title: family.isOwner ? 'Invite relatives' : 'Family members',
+                      subtitle: family.isOwner ? 'Partner, grandparents, a helper' : '${data.members.length} people',
+                      onTap: family.isOwner ? () => startInvite(context, family) : onOpenMembers,
+                    ),
+                  ]),
+                ],
+              ],
+            ),
+          );
+        },
+      );
+
+  String _pickupSummary(FamilySnapshot data) {
+    final open = data.pickups.where((p) => p.status == PickupStatus.pending).length;
+    if (data.pickups.isEmpty) return 'None planned yet';
+    if (open == 0) return '${data.pickups.length} planned · all answered';
+    return '${data.pickups.length} planned · $open waiting';
+  }
+
+  Widget _grid(BuildContext context, FamilySnapshot data, List<Invite> pending) {
+    final cards = <Widget>[
+      for (var i = 0; i < data.members.length; i++) _memberCard(context, data, data.members[i], i),
+      for (final invite in pending)
+        _MemberCard(
+          color: FamliqColors.muted,
+          name: invite.email.split('@').first,
+          role: 'Invited',
+          chip: 'Expires ${friendlyExpiry(invite.expiresAt!).split(',').first}',
+          chipColor: FamliqColors.muted,
+          dot: null,
+          onTap: onOpenMembers,
+        ),
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      final width = (box.maxWidth - 14) / 2;
+      return Wrap(spacing: 14, runSpacing: 14, children: [
+        for (final card in cards) SizedBox(width: width, child: card),
+      ]);
+    });
+  }
+
+  Widget _memberCard(BuildContext context, FamilySnapshot data, Member m, int i) {
+    final theirs = data.pickups.where((p) => p.assigneeId == m.userId && p.status != PickupStatus.declined).toList();
+    final waiting = theirs.any((p) => p.status == PickupStatus.pending);
+    final me = m.userId == family.userId;
+    return _MemberCard(
+      color: FamliqColors.people[i % FamliqColors.people.length],
+      name: me ? (family.namesSupported && (family.myName ?? '').isNotEmpty ? family.myName! : 'You') : family.nameFor(m.userId),
+      role: m.userId == family.family.ownerId ? 'Organizer' : 'Member',
+      chip: theirs.isEmpty ? 'Free' : 'Pickup ${friendlyDue(theirs.first.localDue).split(' · ').first.split(' ').first}',
+      chipColor: theirs.isEmpty ? FamliqColors.success : (waiting ? FamliqColors.warning : FamliqColors.info),
+      dot: theirs.isEmpty ? FamliqColors.success : (waiting ? FamliqColors.warning : FamliqColors.info),
+      onTap: onOpenMembers,
+    );
+  }
+}
+
+class _MemberCard extends StatelessWidget {
+  const _MemberCard({
+    required this.color,
+    required this.name,
+    required this.role,
+    required this.chip,
+    required this.chipColor,
+    required this.dot,
+    required this.onTap,
+  });
+  final Color color;
+  final String name;
+  final String role;
+  final String chip;
+  final Color chipColor;
+  final Color? dot;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SoftCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            PersonAvatar(color: color, size: 58),
+            const Spacer(),
+            if (dot != null)
+              Container(width: 12, height: 12, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+          ]),
+          const SizedBox(height: 14),
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(role, style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(color: chipColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
+            child: Text(chip, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: chipColor)),
+          ),
+        ]),
+      );
+}

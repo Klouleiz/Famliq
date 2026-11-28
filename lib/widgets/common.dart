@@ -137,18 +137,24 @@ class BusyButton extends StatelessWidget {
 
 /// Heart Hug mark from the brand guidelines (two parents, one child).
 class FamliqMark extends StatelessWidget {
-  const FamliqMark({super.key, this.size = 56});
+  const FamliqMark({super.key, this.size = 56, this.onAccent = false});
   final double size;
+
+  /// White version for use on the accent colour (centre nav button).
+  final bool onAccent;
 
   @override
   Widget build(BuildContext context) => SizedBox(
         width: size,
         height: size,
-        child: CustomPaint(painter: _HeartHugPainter()),
+        child: CustomPaint(painter: _HeartHugPainter(onAccent: onAccent)),
       );
 }
 
 class _HeartHugPainter extends CustomPainter {
+  _HeartHugPainter({this.onAccent = false});
+  final bool onAccent;
+
   @override
   void paint(Canvas canvas, Size size) {
     final s = size.width / 84;
@@ -168,13 +174,275 @@ class _HeartHugPainter extends CustomPainter {
       ..cubicTo(74 * s, 40 * s, 64 * s, 44 * s, 56 * s, 50 * s)
       ..cubicTo(53 * s, 52 * s, 51 * s, 55 * s, 50 * s, 58 * s)
       ..close();
-    canvas.drawPath(left.shift(Offset(-1.6 * s, 0)), fill(FamliqColors.accent));
-    canvas.drawPath(right.shift(Offset(1.6 * s, 0)), fill(const Color(0xFF9B94FB)));
-    canvas.drawCircle(Offset(23 * s, 21 * s), 10 * s, fill(FamliqColors.accent));
-    canvas.drawCircle(Offset(77 * s, 21 * s), 10 * s, fill(const Color(0xFF9B94FB)));
-    canvas.drawCircle(Offset(50 * s, 39 * s), 8.5 * s, fill(const Color(0xFF7B6EF6)));
+    final a = onAccent ? Colors.white : FamliqColors.accent;
+    final b = onAccent ? const Color(0xFFD9D4FF) : const Color(0xFF9B94FB);
+    final c = onAccent ? const Color(0xFFEDEAFF) : const Color(0xFF7B6EF6);
+    canvas.drawPath(left.shift(Offset(-1.6 * s, 0)), fill(a));
+    canvas.drawPath(right.shift(Offset(1.6 * s, 0)), fill(b));
+    canvas.drawCircle(Offset(23 * s, 21 * s), 10 * s, fill(a));
+    canvas.drawCircle(Offset(77 * s, 21 * s), 10 * s, fill(b));
+    canvas.drawCircle(Offset(50 * s, 39 * s), 8.5 * s, fill(c));
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _HeartHugPainter oldDelegate) => oldDelegate.onAccent != onAccent;
+}
+
+
+/// Bottom space so the last card scrolls clear of the floating tab bar.
+const tabBarClearance = 132.0;
+
+/// White rounded card with the handoff's hairline border and soft shadow.
+class SoftCard extends StatelessWidget {
+  const SoftCard({super.key, required this.child, this.padding = EdgeInsets.zero, this.onTap, this.color});
+  final Widget child;
+  final EdgeInsets padding;
+  final VoidCallback? onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(24);
+    return Container(
+      decoration: BoxDecoration(
+        color: color ?? scheme.surface,
+        borderRadius: radius,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: dark ? 1 : 0.7)),
+        boxShadow: dark
+            ? null
+            : const [BoxShadow(color: Color(0x0F1E1B4B), blurRadius: 18, offset: Offset(0, 6))],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// ST2-style group of rows inside one card, with dividers inset past the icons.
+class MenuGroup extends StatelessWidget {
+  const MenuGroup({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) rows.add(const Divider(indent: 84, endIndent: 18));
+      rows.add(children[i]);
+    }
+    return SoftCard(padding: const EdgeInsets.symmetric(vertical: 4), child: Column(children: rows));
+  }
+}
+
+class MenuRow extends StatelessWidget {
+  const MenuRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.color = FamliqColors.accent,
+    this.subtitle,
+    this.value,
+    this.trailing,
+    this.onTap,
+    this.titleColor,
+  });
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final String? value;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final Color? titleColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        child: Row(children: [
+          IconBadge(icon, color: color, size: 52),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: titleColor ?? scheme.onSurface)),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
+              ],
+            ]),
+          ),
+          if (value != null) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(value!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant)),
+            ),
+          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          if (trailing == null && onTap != null) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// 44px round white button used for back, add and settings in the handoff.
+class RoundIconButton extends StatelessWidget {
+  const RoundIconButton({super.key, required this.icon, required this.onPressed, required this.tooltip, this.badge});
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String tooltip;
+  final int? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Tooltip(
+      message: tooltip,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            shape: BoxShape.circle,
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+            boxShadow: dark ? null : const [BoxShadow(color: Color(0x141E1B4B), blurRadius: 12, offset: Offset(0, 4))],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onPressed,
+              child: Icon(icon, size: 22, color: scheme.onSurface),
+            ),
+          ),
+        ),
+        if (badge != null && badge! > 0)
+          Positioned(
+            right: -2,
+            top: -2,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: FamliqColors.danger, borderRadius: BorderRadius.circular(10)),
+              child: Text('${badge!}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Large tab title ("More", "Family") with an optional round action on the right.
+class PageTitle extends StatelessWidget {
+  const PageTitle(this.title, {super.key, this.action});
+  final String title;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 0, 20),
+        child: Row(children: [
+          Expanded(child: Text(title, style: Theme.of(context).textTheme.headlineLarge)),
+          if (action != null) action!,
+        ]),
+      );
+}
+
+/// Sub-page header: round back button, centred title, optional action on the right.
+class SubPageBar extends StatelessWidget implements PreferredSizeWidget {
+  const SubPageBar({super.key, required this.title, this.action});
+  final String title;
+  final Widget? action;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(76);
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+          child: Row(children: [
+            RoundIconButton(
+              icon: Icons.chevron_left_rounded,
+              tooltip: 'Back',
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            Expanded(
+              child: Text(title,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 18)),
+            ),
+            SizedBox(width: 46, child: action == null ? null : Center(child: action)),
+          ]),
+        ),
+      );
+}
+
+/// Round person avatar tinted by the member's position in the family.
+class PersonAvatar extends StatelessWidget {
+  const PersonAvatar({super.key, required this.color, this.size = 52});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.14), shape: BoxShape.circle),
+        child: Icon(Icons.person_rounded, color: color, size: size * 0.58),
+      );
+}
+
+class SoonPill extends StatelessWidget {
+  const SoonPill({super.key});
+
+  @override
+  Widget build(BuildContext context) => const StatusPill('Soon', color: FamliqColors.muted);
+}
+
+/// Heading inside a page ("Together", "Invites", "Today").
+class GroupHeading extends StatelessWidget {
+  const GroupHeading(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 26, 4, 12),
+        child: Row(children: [
+          Expanded(
+            child: Text(text,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 22, letterSpacing: -0.4)),
+          ),
+          if (trailing != null) trailing!,
+        ]),
+      );
 }

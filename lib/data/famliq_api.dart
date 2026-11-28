@@ -35,6 +35,50 @@ class FamliqApi {
 
   Future<void> signOut() => client.auth.signOut();
 
+  /// ST9 — ends every session of this account, on all devices.
+  Future<void> signOutEverywhere() => client.auth.signOut(scope: SignOutScope.global);
+
+  /// ST9 — checks the current password first, then sets the new one.
+  Future<void> changePassword({required String current, required String next}) async {
+    final email = user?.email;
+    if (email == null) throw AuthException('Sign in first');
+    await client.auth.signInWithPassword(email: email, password: current);
+    await client.auth.updateUser(UserAttributes(password: next));
+  }
+
+  // ST7 — the name the family sees.
+  /// Returns '' when no name is set yet, or null when the server has no profiles yet.
+  Future<String?> myName() async {
+    final id = user?.id;
+    if (id == null) return null;
+    try {
+      final rows = await client.from('profiles').select('display_name').eq('user_id', id).limit(1);
+      return rows.isEmpty ? '' : ((rows.first['display_name'] as String?) ?? '');
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> setName(String name) async {
+    await client.rpc('set_famliq_name', params: {'p_name': name.trim()});
+  }
+
+  // ST10 — feedback goes to the Famliq team (read in Studio).
+  Future<void> sendFeedback(String message) async {
+    await client.rpc('send_famliq_feedback', params: {'p_message': message.trim()});
+  }
+
+  // ST13 — deletes owned families, memberships, the profile and the sign-in.
+  Future<void> deleteAccount() async {
+    await client.rpc('delete_famliq_account');
+    try {
+      await client.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {
+      // The session no longer exists on the server; signing out locally is all that's left.
+    }
+  }
+
   // ON5 / ON10 — families.
   Future<List<Family>> families() async {
     final rows = await client.from('circles').select().order('name');
@@ -55,12 +99,11 @@ class FamliqApi {
     await client.rpc('revoke_ayora_invite', params: {'p_invite': inviteId});
   }
 
-  // HM1 / CA3 / CA4 — briefing and school pickups.
+  // HM1 / CA3 / CA4 / ST5 — briefing, school pickups, members and invitations.
   Future<FamilySnapshot> snapshot(String familyId) async {
     final results = await Future.wait<List<Map<String, dynamic>>>([
-      client.rpc('ayora_briefing', params: {'p_circle': familyId})
-          .then((rows) => (rows as List).cast<Map<String, dynamic>>()),
-      client.from('circle_members').select().eq('circle_id', familyId),
+      _rows('famliq_pickups', 'ayora_briefing', familyId),
+      _members(familyId),
       client.from('circle_invites').select().eq('circle_id', familyId).order('expires_at', ascending: false),
     ]);
     return FamilySnapshot(
@@ -88,7 +131,31 @@ class FamliqApi {
   Future<void> respond(String pickupId, {required bool accept}) async {
     await client.rpc('respond_ayora_task', params: {'p_task': pickupId, 'p_accept': accept});
   }
+
+  /// Calls [name]; on a server without it yet, calls the older [fallback] function.
+  Future<List<Map<String, dynamic>>> _rows(String name, String fallback, String familyId) async {
+    try {
+      return ((await client.rpc(name, params: {'p_circle': familyId})) as List).cast<Map<String, dynamic>>();
+    } on PostgrestException catch (error) {
+      if (!_missingOnServer(error)) rethrow;
+      return ((await client.rpc(fallback, params: {'p_circle': familyId})) as List).cast<Map<String, dynamic>>();
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _members(String familyId) async {
+    try {
+      return ((await client.rpc('famliq_members', params: {'p_circle': familyId})) as List)
+          .cast<Map<String, dynamic>>();
+    } on PostgrestException catch (error) {
+      if (!_missingOnServer(error)) rethrow;
+      return client.from('circle_members').select().eq('circle_id', familyId);
+    }
+  }
 }
+
+/// True when the server doesn't have a function or table yet (older database).
+bool _missingOnServer(PostgrestException error) =>
+    const {'PGRST202', 'PGRST205', '42P01', '42883'}.contains(error.code);
 
 /// Turns Supabase errors into one short sentence for a snackbar.
 String friendlyError(Object error) {
@@ -114,6 +181,10 @@ String friendlyError(Object error) {
       return 'This code doesn’t match your account, has expired, or was already used.';
     }
     if (message.contains('timezone')) return 'Choose a valid timezone.';
+    if (_missingOnServer(error)) return 'This needs the latest Famliq server update.';
+    if (message.contains('Enter a name')) return 'Enter a name between 1 and 40 characters.';
+    if (message.contains('Too many messages')) return 'Thanks! You’ve sent a lot today — try again in an hour.';
+    if (message.contains('Write between')) return 'Write a message (up to 2,000 characters).';
     return message;
   }
   return 'Something went wrong. Check your connection and try again.';

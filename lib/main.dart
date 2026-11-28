@@ -5,9 +5,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/famliq_api.dart';
 import 'data/models.dart';
-import 'screens/home_screen.dart';
+import 'screens/name_screen.dart';
+import 'screens/shell.dart';
 import 'screens/start_family_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'state/app_settings.dart';
+import 'state/family_controller.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -19,29 +22,37 @@ Future<void> main() async {
     runApp(const _MissingConfig());
     return;
   }
-  await Supabase.initialize(url: url, anonKey: key);
-  runApp(FamliqApp(api: FamliqApi(Supabase.instance.client)));
+  final results = await Future.wait<Object>([
+    Supabase.initialize(url: url, anonKey: key),
+    ThemeController.load(),
+  ]);
+  runApp(FamliqApp(api: FamliqApi(Supabase.instance.client), theme: results[1] as ThemeController));
 }
 
 class FamliqApp extends StatelessWidget {
-  const FamliqApp({super.key, required this.api});
+  const FamliqApp({super.key, required this.api, required this.theme});
   final FamliqApi api;
+  final ThemeController theme;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Famliq',
-        debugShowCheckedModeBanner: false,
-        theme: famliqTheme(Brightness.light),
-        darkTheme: famliqTheme(Brightness.dark),
-        themeMode: ThemeMode.system,
-        home: AuthGate(api: api),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: theme,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'Famliq',
+          debugShowCheckedModeBanner: false,
+          theme: famliqTheme(Brightness.light),
+          darkTheme: famliqTheme(Brightness.dark),
+          themeMode: mode,
+          home: AuthGate(api: api, theme: theme),
+        ),
       );
 }
 
 /// Shows the welcome flow when signed out and the family flow when signed in.
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key, required this.api});
+  const AuthGate({super.key, required this.api, required this.theme});
   final FamliqApi api;
+  final ThemeController theme;
 
   @override
   Widget build(BuildContext context) => StreamBuilder<AuthState>(
@@ -50,15 +61,16 @@ class AuthGate extends StatelessWidget {
           final user = api.user;
           if (user == null) return WelcomeScreen(api: api);
           // Keyed by user so switching accounts never shows the previous account's data.
-          return FamilyGate(key: ValueKey(user.id), api: api);
+          return FamilyGate(key: ValueKey(user.id), api: api, theme: theme);
         },
       );
 }
 
-/// Loads the signed-in adult's families: none → create or join, some → home.
+/// After sign-in: ask for a name once, then create/join a family, then the app.
 class FamilyGate extends StatefulWidget {
-  const FamilyGate({super.key, required this.api});
+  const FamilyGate({super.key, required this.api, required this.theme});
   final FamliqApi api;
+  final ThemeController theme;
 
   @override
   State<FamilyGate> createState() => _FamilyGateState();
@@ -66,7 +78,10 @@ class FamilyGate extends StatefulWidget {
 
 class _FamilyGateState extends State<FamilyGate> {
   List<Family>? _families;
+  String? _name;
+  bool _nameLoaded = false;
   Object? _error;
+  FamilyController? _controller;
 
   @override
   void initState() {
@@ -74,14 +89,45 @@ class _FamilyGateState extends State<FamilyGate> {
     unawaited(_refresh());
   }
 
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
   Future<void> _refresh({String? select}) async {
     try {
-      final families = await widget.api.families();
+      final results = await Future.wait<Object?>([widget.api.families(), widget.api.myName()]);
       if (!mounted) return;
+      final families = results[0] as List<Family>;
       setState(() {
         _families = families;
+        _name = results[1] as String?;
+        _nameLoaded = true;
         _error = null;
       });
+      final controller = _controller;
+      if (families.isEmpty) {
+        _controller = null;
+        // Dispose after the frame, once the shell that listens to it is gone.
+        WidgetsBinding.instance.addPostFrameCallback((_) => controller?.dispose());
+      } else if (controller == null) {
+        _controller = FamilyController(
+          api: widget.api,
+          families: families,
+          userId: widget.api.user?.id ?? '',
+          email: widget.api.user?.email ?? '',
+          reloadFamilies: _refresh,
+          myName: _name,
+        );
+        if (select != null) {
+          _controller!.updateFamilies(families, select: select);
+        } else {
+          unawaited(_controller!.load());
+        }
+      } else {
+        controller.updateFamilies(families, select: select);
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error);
     }
@@ -103,11 +149,14 @@ class _FamilyGateState extends State<FamilyGate> {
         ]),
       );
     }
-    if (families == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (families.isEmpty) {
-      return StartFamilyScreen(api: widget.api, onReady: (_) => _refresh());
+    if (families == null || !_nameLoaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    // '' means the server supports names and this adult hasn't chosen one yet.
+    if (_name == '') return NameScreen(api: widget.api, onDone: _refresh);
+    final controller = _controller;
+    if (families.isEmpty || controller == null) {
+      return StartFamilyScreen(api: widget.api, onReady: (id) => _refresh(select: id));
     }
-    return HomeScreen(api: widget.api, families: families, onFamiliesChanged: _refresh);
+    return MainShell(family: controller, theme: widget.theme);
   }
 }
 

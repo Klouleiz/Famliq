@@ -76,4 +76,44 @@ void main() {
     expect(p('Declined').status, PickupStatus.declined);
     expect(p('Pending').status, PickupStatus.pending);
   });
+
+  group('V1 shell', () {
+    test('names from Edit profile win over invite emails', () {
+      final snapshot = FamilySnapshot(
+        pickups: const [],
+        members: const [Member(userId: 'owner', displayName: 'Sam', isOwner: true), Member(userId: 'm2', displayName: '  ')],
+        invites: [
+          Invite.fromRow({'id': 'i1', 'email': 'member@example.test', 'expires_at': '2026-11-27T12:00:00Z',
+              'accepted_at': '2026-11-26T10:00:00Z', 'accepted_by': 'm2'}),
+        ],
+      );
+      expect(snapshot.nameFor('owner', ownerId: 'owner'), 'Sam');
+      expect(snapshot.nameFor('m2', ownerId: 'owner'), 'member@example.test');
+      expect(snapshot.memberLabel('owner', currentUserId: 'm2', ownerId: 'owner'), 'Sam');
+      expect(snapshot.colorIndex('m2'), 1);
+    });
+
+    test('member rows from famliq_members()', () {
+      final m = Member.fromRow({'user_id': 'u1', 'display_name': 'Maya', 'email': null, 'is_owner': false,
+          'joined_at': '2026-11-28T10:00:00Z'});
+      expect(m.hasName, isTrue);
+      expect(m.isOwner, isFalse);
+      expect(m.joinedAt, DateTime.utc(2026, 11, 28, 10));
+    });
+
+    test('notification times', () {
+      final now = DateTime(2026, 11, 28, 20, 0);
+      expect(shortAgo(now.subtract(const Duration(seconds: 20)), now), 'now');
+      expect(shortAgo(now.subtract(const Duration(minutes: 18)), now), '18m');
+      expect(shortAgo(DateTime(2026, 11, 28, 9, 5), now), '09:05');
+      expect(shortAgo(DateTime(2026, 11, 26, 9, 5), now), 'Thu');
+      expect(shortAgo(DateTime(2026, 11, 2, 9, 5), now), '2 Nov');
+    });
+
+    test('greeting follows the time of day', () {
+      expect(greeting(DateTime(2026, 11, 28, 8)), 'Good morning');
+      expect(greeting(DateTime(2026, 11, 28, 13)), 'Good afternoon');
+      expect(greeting(DateTime(2026, 11, 28, 21)), 'Good evening');
+    });
+  });
 }

@@ -1,13 +1,15 @@
 name: famliq
 description: Private family coordination pilot.
 publish_to: none
-version: 0.2.2+4
+version: 0.3.0+5
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
   supabase_flutter: ^2.8.0
+  google_fonts: ^6.2.1
+  shared_preferences: ^2.3.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

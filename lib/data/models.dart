@@ -27,6 +27,7 @@ class Invite {
     this.acceptedAt,
     this.acceptedBy,
     this.revokedAt,
+    this.code,
   });
   final String id;
   final String email;
@@ -35,6 +36,9 @@ class Invite {
   final String? acceptedBy;
   final DateTime? revokedAt;
 
+  /// The 16-character join code; only the family owner can read it.
+  final String? code;
+
   factory Invite.fromRow(Map<String, dynamic> row) => Invite(
         id: row['id'] as String,
         email: (row['email'] as String?) ?? '',
@@ -42,6 +46,7 @@ class Invite {
         acceptedAt: _date(row['accepted_at']),
         acceptedBy: row['accepted_by'] as String?,
         revokedAt: _date(row['revoked_at']),
+        code: row['code'] as String?,
       );
 
   InviteState stateAt(DateTime now) {
@@ -54,10 +59,27 @@ class Invite {
 }
 
 class Member {
-  const Member({required this.userId});
+  const Member({required this.userId, this.displayName, this.email, this.isOwner = false, this.joinedAt});
   final String userId;
 
-  factory Member.fromRow(Map<String, dynamic> row) => Member(userId: row['user_id'] as String);
+  /// Name chosen in Edit profile (null until set, or on servers without profiles).
+  final String? displayName;
+
+  /// Only present for yourself, or for everyone when you own the family.
+  final String? email;
+  final bool isOwner;
+  final DateTime? joinedAt;
+
+  bool get hasName => (displayName ?? '').trim().isNotEmpty;
+
+  /// Accepts both famliq_members() rows and plain circle_members rows.
+  factory Member.fromRow(Map<String, dynamic> row) => Member(
+        userId: row['user_id'] as String,
+        displayName: row['display_name'] as String?,
+        email: row['email'] as String?,
+        isOwner: row['is_owner'] == true,
+        joinedAt: _date(row['joined_at']),
+      );
 }
 
 enum PickupStatus { pending, accepted, declined }
@@ -69,6 +91,8 @@ class Pickup {
     required this.status,
     required this.assigneeId,
     required this.localDue,
+    this.createdAt,
+    this.respondedAt,
   });
   final String id;
   final String title;
@@ -77,6 +101,8 @@ class Pickup {
 
   /// Family-local wall time from the server, formatted 'YYYY-MM-DD HH24:MI'.
   final String localDue;
+  final DateTime? createdAt;
+  final DateTime? respondedAt;
 
   factory Pickup.fromRow(Map<String, dynamic> row) => Pickup(
         id: row['id'] as String,
@@ -88,6 +114,8 @@ class Pickup {
         },
         assigneeId: (row['assignee_id'] as String?) ?? '',
         localDue: (row['local_due'] as String?) ?? '',
+        createdAt: _date(row['created_at']),
+        respondedAt: _date(row['responded_at']),
       );
 }
 
@@ -97,14 +125,36 @@ class FamilySnapshot {
   final List<Member> members;
   final List<Invite> invites;
 
-  /// Owners can see invite emails, which double as member names in the pilot.
-  String memberLabel(String userId, {required String currentUserId, required String ownerId}) {
-    if (userId == currentUserId) return 'You';
+  Member? member(String userId) {
+    for (final m in members) {
+      if (m.userId == userId) return m;
+    }
+    return null;
+  }
+
+  /// A person's name for lists: their chosen name, else the invite email (owners only), else their role.
+  String nameFor(String userId, {required String ownerId}) {
+    final m = member(userId);
+    if (m != null && m.hasName) return m.displayName!.trim();
     for (final invite in invites) {
       if (invite.acceptedBy == userId) return invite.email;
     }
-    if (userId == ownerId) return 'Family owner';
+    if (m?.email != null && m!.email!.isNotEmpty) return m.email!;
+    if (userId == ownerId) return 'Family organizer';
     return 'Family member';
+  }
+
+  /// Like [nameFor], but "You" for the signed-in adult (pickup cards, notifications).
+  String memberLabel(String userId, {required String currentUserId, required String ownerId}) {
+    if (userId == currentUserId) return 'You';
+    final name = nameFor(userId, ownerId: ownerId);
+    return name == 'Family organizer' ? 'Family owner' : name;
+  }
+
+  /// Tint for a member's avatar: stable by their position in the list.
+  int colorIndex(String userId) {
+    final i = members.indexWhere((m) => m.userId == userId);
+    return i < 0 ? 0 : i;
   }
 }
 
