@@ -35,6 +35,47 @@ jobs:
           sed -i 's/android:label="famliq"/android:label="Famliq"/' android/app/src/main/AndroidManifest.xml
           rm -f test/widget_test.dart
 
+      - name: Sign release builds with the Famliq key (android-signing/)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          kts = pathlib.Path('android/app/build.gradle.kts')
+          groovy = pathlib.Path('android/app/build.gradle')
+          if kts.exists():
+              f, s = kts, kts.read_text()
+              block = """    signingConfigs {
+                  create("famliq") {
+                      val props = java.util.Properties().apply { load(rootProject.file("../android-signing/key.properties").inputStream()) }
+                      storeFile = rootProject.file("../android-signing/" + props.getProperty("storeFile"))
+                      storePassword = props.getProperty("storePassword")
+                      keyAlias = props.getProperty("keyAlias")
+                      keyPassword = props.getProperty("keyPassword")
+                  }
+              }
+
+              buildTypes {"""
+              old, new = 'signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("famliq")'
+          else:
+              f, s = groovy, groovy.read_text()
+              block = """    signingConfigs {
+                  famliq {
+                      def props = new Properties()
+                      rootProject.file("../android-signing/key.properties").withInputStream { props.load(it) }
+                      storeFile rootProject.file("../android-signing/" + props.getProperty("storeFile"))
+                      storePassword props.getProperty("storePassword")
+                      keyAlias props.getProperty("keyAlias")
+                      keyPassword props.getProperty("keyPassword")
+                  }
+              }
+
+              buildTypes {"""
+              old, new = 'signingConfig signingConfigs.debug', 'signingConfig signingConfigs.famliq'
+          assert s.count('    buildTypes {') == 1 and old in s, f'unexpected {f.name} template'
+          f.write_text(s.replace('    buildTypes {', block, 1).replace(old, new))
+          print('release signing ->', f)
+          PY
+          grep -n -A8 "signingConfigs {" android/app/build.gradle* | head -12
+
       - run: flutter pub get
 
       - name: Analyze
@@ -46,14 +87,19 @@ jobs:
       - name: Build release APK
         run: |
           KEY="$(curl -fsS "$FAMLIQ_URL/famliq-public.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["supabase_anon_key"])')"
-          flutter build apk --release --split-per-abi \
+          flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} \
             --dart-define=SUPABASE_URL="$FAMLIQ_URL" \
             --dart-define=SUPABASE_ANON_KEY="$KEY"
           # arm64 covers every current Samsung Galaxy phone and keeps the download small.
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Famliq.apk
           ls -la build/app/outputs/flutter-apk/
           AAPT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt"
-          "$AAPT" dump badging Famliq.apk | grep -E "^(package|application-label|sdkVersion|targetSdkVersion|uses-permission)"
+          "$AAPT" dump badging Famliq.apk | grep -E "^(package|application-label:|sdkVersion|targetSdkVersion|uses-permission)"
+          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          GOT="$("$SIGNER" verify --print-certs Famliq.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')"
+          WANT="$(cat android-signing/cert-sha256.txt)"
+          echo "signing certificate: $GOT"
+          [ "$GOT" = "$WANT" ] || { echo "::error::APK is not signed with the Famliq release key"; exit 1; }
 
       - name: Publish APK to the apk branch
         run: |
