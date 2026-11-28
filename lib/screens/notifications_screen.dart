@@ -188,13 +188,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   Text(items[i].subtitle, style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
                   if (items[i].pickup != null) ...[
                     const SizedBox(height: 12),
-                    Row(children: [
+                    Wrap(spacing: 8, runSpacing: 8, children: [
                       FilledButton(
                         style: small,
                         onPressed: _busy ? null : () => _respond(items[i].pickup!, true),
                         child: const Text('Accept'),
                       ),
-                      const SizedBox(width: 8),
                       FilledButton.tonal(
                         style: small,
                         onPressed: _busy ? null : () => _respond(items[i].pickup!, false),
