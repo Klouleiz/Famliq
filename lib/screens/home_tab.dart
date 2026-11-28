@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../widgets/calendar_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/pickup_card.dart';
+import 'pay/pay_widgets.dart';
 
 /// HM1 — Home: greeting, what needs you, the family at a glance, and school pickups.
 class HomeTab extends StatefulWidget {
@@ -23,6 +24,7 @@ class HomeTab extends StatefulWidget {
     required this.onOpenItem,
     required this.onOpenHealth,
     required this.onOpenVault,
+    required this.onOpenPay,
   });
   final FamilyController family;
   final VoidCallback onOpenNotifications;
@@ -33,6 +35,7 @@ class HomeTab extends StatefulWidget {
   final void Function(CalItem item) onOpenItem;
   final VoidCallback onOpenHealth;
   final VoidCallback onOpenVault;
+  final VoidCallback onOpenPay;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -103,7 +106,7 @@ class _HomeTabState extends State<HomeTab> {
         RoundIconButton(
           icon: Icons.notifications_none_rounded,
           tooltip: 'Notifications',
-          badge: f.needsMe.length,
+          badge: f.needsMeCount,
           onPressed: widget.onOpenNotifications,
         ),
       ]);
@@ -199,9 +202,13 @@ class _HomeTabState extends State<HomeTab> {
           icon: Icons.account_balance_wallet_outlined,
           color: FamliqColors.success,
           label: 'Pay',
-          onTap: () => showMessage(context, 'Pay tracker is coming next.'),
+          onTap: widget.onOpenPay,
         ),
       ]),
+      if (f.canSeePay && f.payItems.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        PayHomeCard(family: f, onTap: widget.onOpenPay),
+      ],
       GroupHeading('Family', trailing: TextButton(onPressed: widget.onOpenFamily, child: const Text('See all'))),
       SizedBox(
         height: 64,

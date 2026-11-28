@@ -16,12 +16,14 @@ class FamilyTab extends StatelessWidget {
     required this.onOpenHome,
     required this.onOpenCalendar,
     required this.onOpenHealth,
+    required this.onOpenPay,
   });
   final FamilyController family;
   final VoidCallback onOpenMembers;
   final VoidCallback onOpenHome;
   final VoidCallback onOpenCalendar;
   final VoidCallback onOpenHealth;
+  final VoidCallback onOpenPay;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -62,6 +64,14 @@ class FamilyTab extends StatelessWidget {
                       subtitle: 'Medicines, visits, vaccinations',
                       onTap: onOpenHealth,
                     ),
+                    if (family.canSeePay)
+                      MenuRow(
+                        icon: Icons.account_balance_wallet_outlined,
+                        color: FamliqColors.success,
+                        title: 'Pay tracker',
+                        subtitle: _paySummary(),
+                        onTap: onOpenPay,
+                      ),
                     MenuRow(
                       icon: Icons.calendar_month_outlined,
                       color: FamliqColors.info,
@@ -83,6 +93,13 @@ class FamilyTab extends StatelessWidget {
           );
         },
       );
+
+  String _paySummary() {
+    if (family.payItems.isEmpty) return 'Bills, rent and installments';
+    final late = family.paySummaryNow().late.length;
+    if (late > 0) return '$late ${late == 1 ? 'payment' : 'payments'} late';
+    return '${family.payItems.length} tracked';
+  }
 
   String _weekSummary() {
     final now = family.familyNow();

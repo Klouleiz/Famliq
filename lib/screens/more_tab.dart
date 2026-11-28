@@ -28,7 +28,7 @@ class MoreTab extends StatelessWidget {
           final scheme = Theme.of(context).colorScheme;
           final data = family.data;
           final people = data?.members.length;
-          final needs = family.needsMe.length;
+          final needs = family.needsMeCount;
           final colorIndex = data?.colorIndex(family.userId) ?? 0;
           return PageBody(
             padding: const EdgeInsets.fromLTRB(22, 8, 22, tabBarClearance),

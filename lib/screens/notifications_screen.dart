@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../data/format.dart';
 import '../data/models.dart';
+import '../data/pay.dart';
 import '../state/family_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'pay/pay_widgets.dart';
 
 enum _Filter { all, needsYou, family }
 
@@ -17,6 +19,7 @@ class _Item {
     required this.subtitle,
     this.when,
     this.pickup,
+    this.payment,
   });
   final bool needsYou;
   final IconData icon;
@@ -27,6 +30,9 @@ class _Item {
 
   /// Set when the item can be answered right here.
   final Pickup? pickup;
+
+  /// A payment that is late or due soon (opens it).
+  final PayDue? payment;
 }
 
 /// ST1 — Notifications: what needs you, and what changed in the family.
@@ -86,6 +92,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           when: p.createdAt,
         ));
       }
+    }
+    final today = f.familyToday();
+    for (final d in f.paymentsForMe()) {
+      final late = d.state(today) == PayState.late;
+      items.add(_Item(
+        needsYou: true,
+        icon: late ? Icons.bolt_rounded : Icons.account_balance_wallet_outlined,
+        color: late ? FamliqColors.danger : FamliqColors.warning,
+        title: late ? '${d.item.title} is ${dueLabel(d, today)}' : '${d.item.title} is due ${shortDay(d.dueOn)}',
+        subtitle: '${d.item.amountChanges ? '≈ ' : ''}${money(d.amount)} ${f.currency} · tap to mark it paid',
+        payment: d,
+      ));
     }
     for (final m in data.members) {
       if (m.userId == f.userId || m.userId == f.family.ownerId || m.joinedAt == null) continue;
@@ -158,7 +176,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           const SizedBox(height: 16),
           Text('You’re all caught up', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
-          Text('New pickups and family updates show up here.',
+          Text('New pickups, payments due and family updates show up here.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ]),
@@ -176,7 +194,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       child: Column(children: [
         for (var i = 0; i < items.length; i++) ...[
           if (i > 0) const Divider(indent: 80, endIndent: 18),
-          Padding(
+          InkWell(
+            onTap: items[i].payment == null ? null : () => openPayDue(context, f, items[i].payment!),
+            borderRadius: BorderRadius.circular(24),
+            child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               IconBadge(items[i].icon, color: items[i].color, size: 48),
@@ -214,6 +235,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ],
               ]),
             ]),
+          ),
           ),
         ],
       ]),

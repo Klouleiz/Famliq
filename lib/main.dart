@@ -25,6 +25,7 @@ Future<void> main() async {
   final results = await Future.wait<Object>([
     Supabase.initialize(url: url, anonKey: key),
     ThemeController.load(),
+    PayPrefs.load().then((_) => true),
   ]);
   runApp(FamliqApp(api: FamliqApi(Supabase.instance.client), theme: results[1] as ThemeController));
 }

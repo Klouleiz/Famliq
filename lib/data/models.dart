@@ -2,6 +2,10 @@
 /// missing column shows as empty text instead of crashing a screen.
 library;
 
+import 'pay.dart';
+
+export 'pay.dart' show PayItem, PayRecord, PaySettings;
+
 class Family {
   const Family({required this.id, required this.name, required this.timezone, required this.ownerId});
   final String id;
@@ -445,6 +449,9 @@ class FamilySnapshot {
     this.medicines = const [],
     this.doses = const [],
     this.vaccinations = const [],
+    this.payItems = const [],
+    this.payRecords = const [],
+    this.paySettings,
     this.clockOffset = Duration.zero,
   });
   final List<Pickup> pickups;
@@ -461,6 +468,13 @@ class FamilySnapshot {
   /// Dose marks from the last week or so.
   final List<DoseLog> doses;
   final List<Vaccination> vaccinations;
+
+  /// Pay tracker: what the family pays and the payments made (empty when it's hidden from this adult).
+  final List<PayItem> payItems;
+  final List<PayRecord> payRecords;
+
+  /// Null until the organizer changes a setting (defaults apply).
+  final PaySettings? paySettings;
 
   FamilyChild? child(String id) {
     for (final c in children) {

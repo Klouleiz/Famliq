@@ -435,7 +435,7 @@ class PersonHealthScreen extends StatelessWidget {
                   icon: Icons.vaccines_outlined,
                   color: FamliqColors.success,
                   title: 'Vaccinations',
-                  subtitle: vaccines.any((v) => vaccineState(v, f.familyToday()) != VaccineState.done) ? 'Something is due' : 'Up to date',
+                  subtitle: vaccines.any((v) => vaccineState(v, f.familyToday()) != VaccineState.done) ? 'One is due' : 'Up to date',
                   value: '${vaccines.length}',
                   onTap: () => _push(context, VaccinationsScreen(family: f, personId: personId)),
                 ),

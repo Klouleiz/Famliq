@@ -83,6 +83,43 @@ Future<void> startAddDocument(BuildContext context, FamilyController family, {Va
   if (saved == true && context.mounted) showMessage(context, 'Saved to the Vault.');
 }
 
+/// A photo (camera or gallery) or a PDF, e.g. a receipt. Null when cancelled; a message when it can't be used.
+Future<PickedFile?> pickPhotoOrPdf(BuildContext context, {String title = 'Add a receipt'}) async {
+  final source = await showModalBottomSheet<String>(
+    context: context,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: Theme.of(sheet).textTheme.titleLarge),
+          const SizedBox(height: 14),
+          MenuGroup(children: [
+            MenuRow(icon: Icons.photo_camera_outlined, title: 'Take a photo',
+                onTap: () => Navigator.of(sheet).pop('camera')),
+            MenuRow(icon: Icons.image_outlined, color: FamliqColors.success, title: 'Choose a photo',
+                onTap: () => Navigator.of(sheet).pop('gallery')),
+            MenuRow(icon: Icons.description_outlined, color: FamliqColors.info, title: 'Upload a PDF',
+                subtitle: 'Up to 20 MB', onTap: () => Navigator.of(sheet).pop('file')),
+          ]),
+        ]),
+      ),
+    ),
+  );
+  if (source == null || !context.mounted) return null;
+  PickedFile? picked;
+  try {
+    picked = await _pick(source);
+  } catch (_) {
+    if (context.mounted) showMessage(context, 'Couldn’t open ${source == 'file' ? 'your files' : 'the camera or gallery'}.');
+    return null;
+  }
+  if (picked != null && picked.bytes.length > vaultMaxBytes) {
+    if (context.mounted) showMessage(context, 'That file is over 20 MB. Choose a smaller one.');
+    return null;
+  }
+  return picked;
+}
+
 Future<PickedFile?> _pick(String source) async {
   if (source == 'file') {
     final result = await FilePicker.platform.pickFiles(

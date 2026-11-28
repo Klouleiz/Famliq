@@ -18,6 +18,8 @@ import 'home_tab.dart';
 import 'members_screen.dart';
 import 'more_tab.dart';
 import 'notifications_screen.dart';
+import 'pay/pay_forms.dart';
+import 'pay/pay_screens.dart';
 import 'start_family_screen.dart';
 import 'vault_document_screen.dart';
 import 'vault_tab.dart';
@@ -43,6 +45,7 @@ class _MainShellState extends State<MainShell> {
   void _openMembers() => _push(MembersScreen(family: f));
   void _openCalendar() => _push(CalendarScreen(family: f));
   void _openHealth() => _push(HealthHomeScreen(family: f));
+  void _openPay() => _push(PayTrackerScreen(family: f));
   void _openItem(CalItem item) {
     final doc = item.document;
     _push(doc != null ? VaultDocumentScreen(family: f, docId: doc.id) : EventDetailScreen(family: f, item: item));
@@ -104,6 +107,14 @@ class _MainShellState extends State<MainShell> {
                 subtitle: 'With daily times and who gives it',
                 onTap: () => Navigator.of(sheet).pop('medicine'),
               ),
+              if (f.canSeePay)
+                MenuRow(
+                  icon: Icons.account_balance_wallet_outlined,
+                  color: FamliqColors.success,
+                  title: 'Add a payment',
+                  subtitle: 'Bill, installment or one-time',
+                  onTap: () => Navigator.of(sheet).pop('payment'),
+                ),
               MenuRow(
                 icon: Icons.event_available_outlined,
                 color: FamliqColors.info,
@@ -130,7 +141,7 @@ class _MainShellState extends State<MainShell> {
                 icon: Icons.notifications_none_rounded,
                 color: FamliqColors.warning,
                 title: 'What needs me',
-                subtitle: f.needsMe.isEmpty ? 'Nothing right now' : '${f.needsMe.length} waiting for your answer',
+                subtitle: f.needsMeCount == 0 ? 'Nothing right now' : '${f.needsMeCount} waiting for you',
                 onTap: () => Navigator.of(sheet).pop('notifications'),
               ),
               MenuRow(
@@ -148,6 +159,8 @@ class _MainShellState extends State<MainShell> {
     switch (action) {
       case 'medicine':
         await openMedicineEditor(context, f);
+      case 'payment':
+        await startAddPayment(context, f);
       case 'event':
         await _addEvent();
       case 'assign':
@@ -175,6 +188,7 @@ class _MainShellState extends State<MainShell> {
             onOpenItem: _openItem,
             onOpenHealth: _openHealth,
             onOpenVault: () => setState(() => _tab = 2),
+            onOpenPay: _openPay,
           ),
           FamilyTab(
             family: f,
@@ -182,6 +196,7 @@ class _MainShellState extends State<MainShell> {
             onOpenHome: () => setState(() => _tab = 0),
             onOpenCalendar: _openCalendar,
             onOpenHealth: _openHealth,
+            onOpenPay: _openPay,
           ),
           VaultTab(family: f),
           MoreTab(family: f, theme: widget.theme, onOpenNotifications: _openNotifications),

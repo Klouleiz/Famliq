@@ -32,3 +32,23 @@ class ThemeController extends ValueNotifier<ThemeMode> {
         ThemeMode.system => 'System',
       };
 }
+
+/// PT10 "Hide amounts on Home" — remembered on this device.
+class PayPrefs {
+  static final hideAmounts = ValueNotifier<bool>(false);
+  static const _key = 'famliq.pay.hideAmounts';
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      hideAmounts.value = prefs.getBool(_key) ?? false;
+    } catch (_) {}
+  }
+
+  static Future<void> set(bool value) async {
+    hideAmounts.value = value;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_key, value);
+    } catch (_) {}
+  }
+}

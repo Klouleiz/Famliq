@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'pay.dart';
 
 /// Every read and write the pilot makes. Permission checks live in Postgres
 /// (row-level security and security-definer functions); this class only calls them.
@@ -112,6 +113,9 @@ class FamliqApi {
       _table('health_profiles', familyId),
       _table('medicines', familyId, order: 'created_at'),
       _table('vaccinations', familyId, order: 'created_at'),
+      _table('pay_items', familyId, order: 'created_at'),
+      _table('pay_records', familyId, order: 'paid_on'),
+      _table('pay_settings', familyId),
     ]);
     final clock = await _clockOffset(familyId);
     final medicineIds = [for (final r in results[7]) r['id'] as String];
@@ -127,6 +131,9 @@ class FamliqApi {
       medicines: results[7].map(Medicine.fromRow).toList(),
       doses: doses.map(DoseLog.fromRow).toList(),
       vaccinations: results[8].map(Vaccination.fromRow).toList(),
+      payItems: results[9].map(PayItem.fromRow).toList(),
+      payRecords: results[10].map(PayRecord.fromRow).toList(),
+      paySettings: results[11].isEmpty ? null : PaySettings.fromRow(results[11].first),
       clockOffset: clock,
     );
   }
@@ -254,6 +261,64 @@ class FamliqApi {
 
   Future<void> deleteVaccination(String id) async {
     await client.rpc('delete_vaccination', params: {'p_vaccination': id});
+  }
+
+  // ── Pay tracker (PT1–PT16) ─────────────────────────────────────────────────
+
+  Future<String> savePayItem(String familyId, PayItem i, {bool isNew = false}) async =>
+      await client.rpc('save_pay_item', params: {
+        'p_circle': familyId,
+        'p_item': isNew ? null : i.id,
+        'p_kind': i.kind.name,
+        'p_title': i.title.trim(),
+        'p_category': i.category.name,
+        'p_amount': i.amount,
+        'p_total': i.total,
+        'p_already_paid': i.alreadyPaid,
+        'p_every_months': i.everyMonths,
+        'p_start_on': dateParam(i.startOn),
+        'p_amount_changes': i.amountChanges,
+        'p_auto_pay': i.autoPay,
+        'p_remind_days': i.remindDays,
+        'p_payer': i.payerId,
+        'p_reference': i.reference?.trim(),
+        'p_vault_doc': i.vaultDocId,
+        'p_notes': i.notes?.trim(),
+      }) as String;
+
+  Future<void> deletePayItem(String itemId) async {
+    await client.rpc('delete_pay_item', params: {'p_item': itemId});
+  }
+
+  Future<String> markPaid({
+    required String itemId,
+    required DateTime dueOn,
+    required DateTime paidOn,
+    required double amount,
+    String? paidBy,
+    String? receiptDocId,
+  }) async =>
+      await client.rpc('mark_pay_paid', params: {
+        'p_item': itemId,
+        'p_due_on': dateParam(dueOn),
+        'p_paid_on': dateParam(paidOn),
+        'p_amount': amount,
+        'p_paid_by': paidBy,
+        'p_receipt_doc': receiptDocId,
+      }) as String;
+
+  Future<void> undoPayRecord(String recordId) async {
+    await client.rpc('undo_pay_record', params: {'p_record': recordId});
+  }
+
+  Future<void> savePaySettings(String familyId, PaySettings s) async {
+    await client.rpc('save_pay_settings', params: {
+      'p_circle': familyId,
+      'p_currency': s.currency,
+      'p_remind_days': s.remindDays,
+      'p_remind_time': s.remindTime,
+      'p_hidden_from': s.hiddenFrom,
+    });
   }
 
   // ── Vault (VA1–VA13) ──────────────────────────────────────────────────────
@@ -449,6 +514,14 @@ String friendlyError(Object error) {
     if (message.contains('Only the person who added this document')) {
       return 'Only the person who added this document or the organizer can change it.';
     }
+    if (message.contains('Only the person who added this payment')) {
+      return 'Only the person who added this payment or the organizer can change it.';
+    }
+    if (message.contains('Only the person who recorded this payment')) {
+      return 'Only the person who recorded this payment, who paid, or the organizer can undo it.';
+    }
+    if (message.contains('Payment unavailable')) return 'This payment is no longer available.';
+    if (message.contains('Link a family document')) return 'Link a document the whole family can see in the Vault.';
     if (message.contains('Only the person who added this event')) {
       return 'Only the person who added this event or the organizer can change it.';
     }

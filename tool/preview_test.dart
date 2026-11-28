@@ -16,12 +16,16 @@ import 'package:famliq/screens/settings_screen.dart';
 import 'package:famliq/screens/health/health_screens.dart';
 import 'package:famliq/screens/health/medicine_screens.dart';
 import 'package:famliq/screens/members_screen.dart';
+import 'package:famliq/screens/pay/pay_detail.dart';
+import 'package:famliq/screens/pay/pay_forms.dart';
+import 'package:famliq/screens/pay/pay_screens.dart';
 import 'package:famliq/screens/shell.dart';
 import 'package:famliq/screens/vault_details_screen.dart';
 import 'package:famliq/screens/vault_document_screen.dart';
 import 'package:famliq/screens/vault_folder_screen.dart';
 import 'package:famliq/screens/vault_renewals_screen.dart';
 import 'package:famliq/data/models.dart';
+import 'package:famliq/data/pay.dart';
 import 'package:famliq/state/app_settings.dart';
 import 'package:famliq/theme.dart';
 import 'package:flutter/material.dart';
@@ -123,4 +127,30 @@ void main() {
   testWidgets('32 members with children', (t) => shot(t, '32-members', MembersScreen(family: previewFamily())));
   testWidgets('33 home sections', (t) => shot(t, '33-home', MainShell(family: previewFamily(), theme: theme())));
   testWidgets('34 health empty', (t) => shot(t, '34-health-empty', HealthHomeScreen(family: previewFamily(health: false, events: false))));
+  testWidgets('35 pay tracker', (t) => shot(t, '35-pay-tracker', PayTrackerScreen(family: previewFamily())));
+  testWidgets('36 pay plans', (t) => shot(t, '36-pay-plans', PayTrackerScreen(family: previewFamily(), initialTab: 1)));
+  testWidgets('37 pay paid', (t) => shot(t, '37-pay-paid', PayTrackerScreen(family: previewFamily(), initialTab: 2)));
+  testWidgets('38 plan detail', (t) => shot(t, '38-pay-plan-detail', PlanDetailScreen(family: previewFamily(), itemId: 'pl1')));
+  testWidgets('39 bill detail', (t) {
+    final f = previewFamily();
+    return shot(t, '39-pay-bill-detail', PaymentDetailScreen(family: f, itemId: 'b1', dueOn: f.paySummaryNow().late.first.dueOn));
+  });
+  testWidgets('40 pay add', (t) => shot(t, '40-pay-add', PayChooserScreen(family: previewFamily())));
+  testWidgets('41 plan form', (t) {
+    final f = previewFamily();
+    return shot(t, '41-pay-plan-form', PayItemEditor(family: f, kind: PayKind.plan, item: f.payItem('pl1')));
+  });
+  testWidgets('42 bill form', (t) {
+    final f = previewFamily();
+    return shot(t, '42-pay-bill-form', PayItemEditor(family: f, kind: PayKind.bill, item: f.payItem('b1')));
+  });
+  testWidgets('43 next 12 months', (t) => shot(t, '43-pay-year', PayYearScreen(family: previewFamily())));
+  testWidgets('44 pay settings', (t) => shot(t, '44-pay-settings', PaySettingsScreen(family: previewFamily())));
+  testWidgets('45 pay empty', (t) => shot(t, '45-pay-empty', PayTrackerScreen(family: previewFamily(pay: false))));
+  testWidgets('46 one-time form', (t) => shot(t, '46-pay-once-form', PayItemEditor(family: previewFamily(), kind: PayKind.once)));
+  testWidgets('47 plan history', (t) => shot(t, '47-pay-history', PayHistoryScreen(family: previewFamily(), itemId: 'pl1')));
+  testWidgets('48 all set', (t) => shot(t, '48-pay-all-set', PayAllSetScreen(family: previewFamily(), itemId: 'pl1')));
+  testWidgets('49 home with pay', (t) => shot(t, '49-home-pay', MainShell(family: previewFamily(), theme: theme())));
+  testWidgets('50 pay tracker dark', (t) => shot(t, '50-pay-tracker-dark', PayTrackerScreen(family: previewFamily()),
+      brightness: Brightness.dark));
 }

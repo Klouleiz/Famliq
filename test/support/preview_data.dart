@@ -3,12 +3,20 @@ import 'dart:typed_data';
 
 import 'package:famliq/data/famliq_api.dart';
 import 'package:famliq/data/models.dart';
+import 'package:famliq/data/pay.dart';
 import 'package:famliq/state/family_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// A fictional family for widget tests and screen previews. Nothing here touches the network.
 FamilyController previewFamily(
-    {bool owner = true, bool named = true, DateTime? now, bool events = true, bool vault = true, bool health = true}) {
+    {bool owner = true,
+    bool named = true,
+    DateTime? now,
+    bool events = true,
+    bool vault = true,
+    bool health = true,
+    bool pay = true,
+    bool payHidden = false}) {
   final t = now ?? DateTime.now();
   final today = DateTime.utc(t.year, t.month, t.day);
   String wall(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
@@ -20,7 +28,45 @@ FamilyController previewFamily(
   const ownerId = 'u-sam';
   final me = owner ? ownerId : 'u-maya';
   final family = const Family(id: 'fam-1', name: 'The Klouleiz', timezone: 'Asia/Dubai', ownerId: ownerId);
+  // Pay tracker: a car plan 3 payments in, an electricity bill 2 days late, rent paid, internet on direct debit.
+  final carStart = addMonths(today.add(const Duration(days: 4)), -3);
+  final powerStart = addMonths(today.subtract(const Duration(days: 2)), -3);
+  final rentStart = today.subtract(const Duration(days: 15));
+  final payItems = [
+    PayItem(id: 'pl1', kind: PayKind.plan, title: 'Car — Nissan Patrol', category: PayCategory.car, amount: 1850,
+        total: 88800, alreadyPaid: 20350, startOn: carStart, remindDays: 3, payerId: ownerId, createdBy: ownerId,
+        vaultDocId: 'd3'),
+    PayItem(id: 'pl2', kind: PayKind.plan, title: 'iPhone 17', category: PayCategory.phone, amount: 450,
+        total: 10800, alreadyPaid: 7200, startOn: today.add(const Duration(days: 9)), payerId: 'u-maya', createdBy: 'u-maya'),
+    PayItem(id: 'pl3', kind: PayKind.plan, title: 'Sofa set — Home Centre', category: PayCategory.furniture, amount: 1250,
+        total: 15000, alreadyPaid: 11250, startOn: today.add(const Duration(days: 12)), payerId: ownerId, createdBy: ownerId),
+    PayItem(id: 'b1', kind: PayKind.bill, title: 'Electricity & water', category: PayCategory.power, amount: 640,
+        everyMonths: 1, startOn: powerStart, amountChanges: true, payerId: 'u-maya', reference: 'account ending 4417',
+        createdBy: ownerId),
+    PayItem(id: 'b2', kind: PayKind.bill, title: 'Internet · du', category: PayCategory.internet, amount: 389,
+        everyMonths: 1, startOn: addMonths(today.add(const Duration(days: 2)), -1), autoPay: true, createdBy: ownerId),
+    PayItem(id: 'b3', kind: PayKind.bill, title: 'Rent', category: PayCategory.rent, amount: 8500, everyMonths: 1,
+        startOn: rentStart, payerId: 'u-maya', createdBy: ownerId, vaultDocId: 'd5'),
+    PayItem(id: 'b4', kind: PayKind.bill, title: 'School fees · term 2', category: PayCategory.school, amount: 12400,
+        everyMonths: 3, startOn: today.add(const Duration(days: 11)), payerId: ownerId, createdBy: ownerId),
+    PayItem(id: 'o1', kind: PayKind.once, title: 'Car insurance renewal', category: PayCategory.insurance, amount: 3200,
+        startOn: today.add(const Duration(days: 39)), remindDays: 7, payerId: ownerId, createdBy: ownerId),
+  ];
+  final payRecords = [
+    for (var k = 0; k < 3; k++)
+      PayRecord(id: 'r-car-$k', itemId: 'pl1', dueOn: addMonths(carStart, k, carStart.day),
+          paidOn: addMonths(carStart, k, carStart.day), amount: 1850, paidBy: k == 1 ? 'u-maya' : ownerId,
+          createdBy: ownerId),
+    for (final (k, amount) in const [(0, 560.0), (1, 590.0), (2, 620.0)])
+      PayRecord(id: 'r-power-$k', itemId: 'b1', dueOn: addMonths(powerStart, k, powerStart.day),
+          paidOn: addMonths(powerStart, k, powerStart.day), amount: amount, paidBy: 'u-maya', createdBy: 'u-maya'),
+    PayRecord(id: 'r-rent', itemId: 'b3', dueOn: rentStart, paidOn: rentStart, amount: 8500, paidBy: 'u-maya',
+        createdBy: 'u-maya'),
+  ];
   final data = FamilySnapshot(
+    payItems: pay && !payHidden ? payItems : const [],
+    payRecords: pay && !payHidden ? payRecords : const [],
+    paySettings: payHidden ? const PaySettings(hiddenFrom: ['u-maya']) : null,
     members: [
       Member(userId: ownerId, displayName: 'Sam', email: owner ? 'sam@example.test' : null, isOwner: true,
           joinedAt: t.subtract(const Duration(days: 6))),

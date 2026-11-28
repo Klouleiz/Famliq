@@ -394,6 +394,84 @@ else:
     s3, b3, _ = select(f'vaccinations?select=id&circle_id=eq.{fam}', O['tok'])
     check("owner: removes the child, and their health records go too", s in (200, 204) and b2 == [] and b3 == [], f'{s} {err_text(b)[:200]} {b2} {b3}')
 
+# 11. Pay tracker: plans, bills, one-time payments, who can see it (skipped on older servers)
+s, b, _ = select(f'pay_items?select=id&circle_id=eq.{fam}', O['tok'])
+if s == 404 or (s >= 400 and 'pay_items' in err_text(b)):
+    print('SKIP  pay tracker checks (migration 20261128000500 not applied yet)')
+else:
+    def item(tok, **kw):
+        p = {'p_circle': fam, 'p_item': None, 'p_kind': 'plan', 'p_title': 'Car — Nissan Patrol', 'p_category': 'car',
+             'p_amount': 1850, 'p_total': 88800, 'p_already_paid': 25900, 'p_every_months': None, 'p_start_on': '2026-11-24',
+             'p_amount_changes': False, 'p_auto_pay': False, 'p_remind_days': 3, 'p_payer': O['id'], 'p_reference': None,
+             'p_vault_doc': None, 'p_notes': None}
+        p.update(kw)
+        return rpc('save_pay_item', p, tok)
+    s, car, _ = item(M['tok'])
+    check('member: adds a car plan (total, already paid, monthly)', s == 200 and isinstance(car, str), f'{s} {err_text(car)[:200]}')
+    s, bill, _ = item(O['tok'], p_kind='bill', p_title='Electricity & water', p_category='power', p_amount=640, p_total=None,
+                      p_already_paid=None, p_every_months=1, p_start_on='2026-11-18', p_amount_changes=True, p_payer=M['id'],
+                      p_reference='ends 4417')
+    check('owner: adds a monthly bill that changes', s == 200 and isinstance(bill, str), f'{s} {err_text(bill)[:200]}')
+    s, once, _ = item(O['tok'], p_kind='once', p_title='Car insurance renewal', p_category='insurance', p_amount=3200,
+                      p_total=999, p_already_paid=5, p_every_months=3, p_start_on='2027-01-07', p_auto_pay=True, p_payer=None)
+    s2, b2, _ = select(f'pay_items?select=total,every_months,auto_pay&id=eq.{once}', O['tok'])
+    check('one-time payment keeps only what applies to it', s == 200 and s2 == 200 and b2 and b2[0] == {'total': None, 'every_months': None, 'auto_pay': False}, f'{s} {err_text(b2)[:200]}')
+    s, b, _ = item(M['tok'], p_already_paid=90000)
+    check('already paid must be less than the total', s >= 400)
+    s, b, _ = item(M['tok'], p_kind='bill', p_total=None, p_every_months=2)
+    check('a bill repeats every 1, 3, 6 or 12 months', s >= 400)
+    s, b, _ = item(M['tok'], p_payer=X['id'])
+    check('only an adult in the family can be the one who pays', s >= 400)
+    s, b, _ = item(X['tok'])
+    check('outsider: cannot add payments', s >= 400)
+    s, b, _ = select(f'pay_items?select=id&circle_id=eq.{fam}', X['tok'])
+    check('outsider: sees no payments', s == 200 and b == [], f'{s} {err_text(b)[:200]}')
+
+    s, r1, _ = rpc('mark_pay_paid', {'p_item': car, 'p_due_on': '2026-11-24', 'p_paid_on': '2026-11-20', 'p_amount': 1850,
+                                     'p_paid_by': O['id'], 'p_receipt_doc': None}, M['tok'])
+    check('member: marks the car payment paid by the owner', s == 200 and isinstance(r1, str), f'{s} {err_text(r1)[:200]}')
+    s, b, _ = select(f'pay_records?select=amount,paid_by,created_by&item_id=eq.{car}', O['tok'])
+    check('owner: sees the payment, who paid and who recorded it', s == 200 and b and b[0]['paid_by'] == O['id'] and b[0]['created_by'] == M['id'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = rpc('mark_pay_paid', {'p_item': once, 'p_due_on': '2027-01-08', 'p_paid_on': '2026-11-20', 'p_amount': 3200,
+                                    'p_paid_by': None, 'p_receipt_doc': None}, O['tok'])
+    check('a payment can only cover its own due date', s >= 400)
+    s, b, _ = rpc('mark_pay_paid', {'p_item': car, 'p_due_on': '2026-12-24', 'p_paid_on': '2030-01-01', 'p_amount': 1850,
+                                    'p_paid_by': None, 'p_receipt_doc': None}, O['tok'])
+    check('a paid date in the future is rejected', s >= 400)
+    s, b, _ = rpc('mark_pay_paid', {'p_item': car, 'p_due_on': '2026-11-24', 'p_paid_on': '2026-11-20', 'p_amount': 1850,
+                                    'p_paid_by': None, 'p_receipt_doc': None}, X['tok'])
+    check('outsider: cannot mark payments', s >= 400)
+    s, b, _ = item(M['tok'], p_item=bill, p_kind='bill', p_title='Mine now', p_category='power', p_total=None, p_every_months=1)
+    check("member cannot edit the owner's bill", s >= 400)
+    s, b, _ = rpc('delete_pay_item', {'p_item': bill}, M['tok'])
+    check("member cannot remove the owner's bill", s >= 400)
+
+    s, b, _ = rpc('save_pay_settings', {'p_circle': fam, 'p_currency': 'aed', 'p_remind_days': 3, 'p_remind_time': '09:00', 'p_hidden_from': []}, M['tok'])
+    check('member cannot change Pay tracker settings', s >= 400)
+    s, b, _ = rpc('save_pay_settings', {'p_circle': fam, 'p_currency': 'aed', 'p_remind_days': 3, 'p_remind_time': '09:00', 'p_hidden_from': [M['id']]}, O['tok'])
+    check('cannot hide it from someone who pays for something', s >= 400 and 'change who pays' in err_text(b), f'{s} {err_text(b)[:200]}')
+    item(O['tok'], p_item=bill, p_kind='bill', p_title='Electricity & water', p_category='power', p_amount=640, p_total=None,
+         p_already_paid=None, p_every_months=1, p_start_on='2026-11-18', p_amount_changes=True, p_payer=O['id'])
+    s, b, _ = rpc('save_pay_settings', {'p_circle': fam, 'p_currency': 'usd', 'p_remind_days': 2, 'p_remind_time': '08:30', 'p_hidden_from': [M['id']]}, O['tok'])
+    s2, b2, _ = select(f'pay_items?select=id&circle_id=eq.{fam}', M['tok'])
+    s3, b3, _ = select(f'pay_settings?select=currency&circle_id=eq.{fam}', M['tok'])
+    check('owner: hides the Pay tracker from the member', s in (200, 204) and s2 == 200 and b2 == [] and b3 and b3[0]['currency'] == 'USD', f'{s} {err_text(b)[:200]} {b2} {b3}')
+    s, b, _ = rpc('mark_pay_paid', {'p_item': bill, 'p_due_on': '2026-11-18', 'p_paid_on': '2026-11-18', 'p_amount': 640,
+                                    'p_paid_by': None, 'p_receipt_doc': None}, M['tok'])
+    check('a hidden member cannot mark payments', s >= 400)
+    rpc('save_pay_settings', {'p_circle': fam, 'p_currency': 'AED', 'p_remind_days': 3, 'p_remind_time': '09:00', 'p_hidden_from': []}, O['tok'])
+
+    s, b, _ = rpc('undo_pay_record', {'p_record': r1}, X['tok'])
+    check('outsider cannot undo a payment', s >= 400)
+    s, b, _ = rpc('undo_pay_record', {'p_record': r1}, M['tok'])
+    s2, b2, _ = select(f'pay_records?select=id&item_id=eq.{car}', O['tok'])
+    check('member: undoes the payment they recorded', s in (200, 204) and b2 == [], f'{s} {err_text(b)[:200]} {b2}')
+    rpc('mark_pay_paid', {'p_item': car, 'p_due_on': '2026-11-24', 'p_paid_on': '2026-11-20', 'p_amount': 1850,
+                          'p_paid_by': M['id'], 'p_receipt_doc': None}, M['tok'])
+    s, b, _ = rpc('delete_pay_item', {'p_item': car}, M['tok'])
+    s2, b2, _ = select(f'pay_records?select=id&circle_id=eq.{fam}', O['tok'])
+    check('member: removes their plan, and its payments go too', s in (200, 204) and s2 == 200 and b2 == [], f'{s} {err_text(b)[:200]} {b2}')
+
 passed = sum(results); total = len(results)
 print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
 PY

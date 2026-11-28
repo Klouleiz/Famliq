@@ -6,6 +6,7 @@ import '../data/calendar.dart';
 import '../data/famliq_api.dart';
 import '../data/health.dart';
 import '../data/models.dart';
+import '../data/pay.dart';
 
 /// One place for the selected family and its data, shared by every tab and sub-page.
 class FamilyController extends ChangeNotifier {
@@ -53,6 +54,9 @@ class FamilyController extends ChangeNotifier {
   List<Pickup> get needsMe => (_data?.pickups ?? const <Pickup>[])
       .where((p) => p.assigneeId == userId && p.status == PickupStatus.pending)
       .toList();
+
+  /// Pickups to answer plus payments that need this adult (late or due soon).
+  int get needsMeCount => needsMe.length + paymentsForMe().length;
 
   String nameFor(String id) => _data?.nameFor(id, ownerId: family.ownerId) ?? 'Family member';
   String labelFor(String id) =>
@@ -294,6 +298,113 @@ class FamilyController extends ChangeNotifier {
 
   Future<void> deleteVaccination(Vaccination v) async {
     await api.deleteVaccination(v.id);
+    await load();
+  }
+
+  // ── Pay tracker ──────────────────────────────────────────────────────────
+
+  PaySettings get paySettings => _data?.paySettings ?? const PaySettings();
+  String get currency => paySettings.currency;
+  List<PayItem> get payItems => _data?.payItems ?? const [];
+  List<PayRecord> get payRecords => _data?.payRecords ?? const [];
+
+  /// The organizer always sees it; other adults unless the organizer hid it from them.
+  bool get canSeePay => isOwner || !paySettings.hiddenFrom.contains(userId);
+  bool canEditPay(PayItem i) => isOwner || i.createdBy == userId;
+  bool canUndoPay(PayRecord r, PayItem i) =>
+      isOwner || r.createdBy == userId || r.paidBy == userId || i.createdBy == userId;
+
+  PayItem? payItem(String id) {
+    for (final i in payItems) {
+      if (i.id == id) return i;
+    }
+    return null;
+  }
+
+  List<PayRecord> recordsOf(String itemId) =>
+      [for (final r in payRecords) if (r.itemId == itemId) r]..sort((a, b) => b.dueOn.compareTo(a.dueOn));
+
+  /// Adults who can see the Pay tracker (they can be the one who pays).
+  List<Person> get payPeople => [
+        for (final m in _data?.members ?? const <Member>[])
+          if (m.userId == family.ownerId || !paySettings.hiddenFrom.contains(m.userId))
+            Person(id: m.userId, name: m.userId == userId ? 'Me' : nameFor(m.userId), isChild: false),
+      ];
+
+  PaySummary paySummaryNow() => paySummary(payItems, payRecords, familyToday());
+
+  /// Payments that need this adult: late or within the reminder window, paid by them or by no one in particular.
+  List<PayDue> paymentsForMe() {
+    if (!canSeePay) return const [];
+    final today = familyToday();
+    final s = paySummaryNow();
+    return [
+      ...s.late,
+      ...s.upcoming.where((d) => d.dueOn.difference(today).inDays <= (d.item.remindDays ?? paySettings.remindDays)),
+    ].where((d) => !d.item.autoPay && (d.item.payerId == null || d.item.payerId == userId)).toList();
+  }
+
+  Future<String> savePayItem(PayItem i, {bool isNew = false}) async {
+    final id = await api.savePayItem(family.id, i, isNew: isNew);
+    await load();
+    return id;
+  }
+
+  Future<void> deletePayItem(PayItem i) async {
+    await api.deletePayItem(i.id);
+    await load();
+  }
+
+  /// PT7 — records a payment; a receipt goes to the Vault's Bills folder first and is linked to it.
+  Future<void> markPaid(
+    PayDue due, {
+    required DateTime paidOn,
+    required double amount,
+    String? paidBy,
+    Uint8List? receiptBytes,
+    String? receiptName,
+    String? receiptMime,
+  }) async {
+    String? receipt;
+    if (receiptBytes != null && receiptName != null && receiptMime != null) {
+      receipt = await addDocument(
+        title: '${due.item.title} receipt · ${monthYear(due.dueOn)}',
+        folder: VaultFolder.bills,
+        private: false,
+        remind: false,
+        bytes: receiptBytes,
+        fileName: receiptName,
+        mime: receiptMime,
+      );
+    }
+    try {
+      await api.markPaid(
+        itemId: due.item.id,
+        dueOn: due.dueOn,
+        paidOn: paidOn,
+        amount: amount,
+        paidBy: paidBy,
+        receiptDocId: receipt ?? due.record?.receiptDocId,
+      );
+    } catch (_) {
+      final doc = receipt == null ? null : document(receipt);
+      if (doc != null) {
+        try {
+          await deleteDocument(doc);
+        } catch (_) {}
+      }
+      rethrow;
+    }
+    await load();
+  }
+
+  Future<void> undoPayment(PayRecord r) async {
+    await api.undoPayRecord(r.id);
+    await load();
+  }
+
+  Future<void> savePaySettings(PaySettings s) async {
+    await api.savePaySettings(family.id, s);
     await load();
   }
 
