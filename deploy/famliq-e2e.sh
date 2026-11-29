@@ -538,6 +538,95 @@ else:
     check("removing the child removes their school things (notes for all children stay)",
           s in (200, 204) and b2 == [] and [n['title'] for n in b3] == ['Uniform day changed'], f'{s} {b2} {b3}')
 
+# 13. Kids: kid devices, missions, points, rewards, cheers, challenges (skipped on older servers)
+s, b, _ = select(f'kid_missions?select=id&circle_id=eq.{fam}', O['tok'])
+if s == 404 or (s >= 400 and 'kid_missions' in err_text(b)):
+    print('SKIP  kids checks (migration 20261128000700 not applied yet)')
+else:
+    def khdr(tok):
+        return {'apikey': ANON, 'Authorization': f'Bearer {tok}', 'Prefer': 'return=representation'}
+    def kinsert(table, row, tok): return call('POST', f'{BASE}/rest/v1/{table}', row, khdr(tok))
+    s, kid, _ = rpc('save_family_child', {'p_circle': fam, 'p_child': None, 'p_name': 'Alward', 'p_born_on': '2015-03-02'}, O['tok'])
+    s2, kid2, _ = rpc('save_family_child', {'p_circle': fam, 'p_child': None, 'p_name': 'Rounza', 'p_born_on': '2018-05-10'}, O['tok'])
+    check('owner: adds two children for Kids', s == 200 and s2 == 200, f'{s} {s2}')
+    s, b, _ = kinsert('kid_missions', {'circle_id': fam, 'child_id': kid, 'title': 'Tidy your room', 'points': 20,
+                                       'days': [1, 2, 3, 4, 5, 6, 7], 'needs_photo': True, 'created_by': M['id']}, M['tok'])
+    mis = b[0]['id'] if s == 201 and b else None
+    s2, b2, _ = kinsert('kid_missions', {'circle_id': fam, 'child_id': kid, 'title': 'Read 20 minutes', 'points': 15,
+                                         'days': [1, 2, 3, 4, 5, 6, 7], 'created_by': M['id']}, M['tok'])
+    mis2 = b2[0]['id'] if s2 == 201 and b2 else None
+    check('member: adds missions (one needs a photo)', mis and mis2, f'{s} {err_text(b)[:200]} {s2}')
+    s, b, _ = kinsert('kid_rewards', {'circle_id': fam, 'title': '30 min tablet', 'icon': 'phone', 'cost': 30, 'created_by': O['id']}, O['tok'])
+    rew = b[0]['id'] if s == 201 and b else None
+    check('owner: adds a reward that needs an OK', rew, f'{s} {err_text(b)[:200]}')
+    s, code, _ = rpc('create_kid_device_code', {'p_child': kid}, O['tok'])
+    check('owner: makes a one-time code for the child\'s device', s == 200 and isinstance(code, str) and len(code) == 8, f'{s} {err_text(code)[:200]}')
+    s, a, _ = auth('signup', {'data': {'famliq_e2e': '1'}})
+    K = {'tok': a.get('access_token') if isinstance(a, dict) else None, 'id': (a.get('user') or {}).get('id') if isinstance(a, dict) else None}
+    if not K['tok']:
+        print(f'SKIP  kid device checks (sign-in without email is off on this server: {s} {err_text(a)[:120]})')
+    else:
+        s, b, _ = rpc('claim_kid_device', {'p_code': code.lower(), 'p_label': 'E2E tablet'}, K['tok'])
+        check('kid device: links itself with the code', s == 200 and isinstance(b, dict) and b.get('name') == 'Alward', f'{s} {err_text(b)[:200]}')
+        s, b, _ = rpc('claim_kid_device', {'p_code': code, 'p_label': 'again'}, K['tok'])
+        check('the code works only once', s >= 400)
+        s, b, _ = rpc('create_ayora_circle', {'p_name': 'Kid family', 'p_timezone': 'Asia/Dubai'}, K['tok'])
+        check('kid device cannot start a family', s >= 400)
+        s, b, _ = select(f'kid_missions?select=title&child_id=eq.{kid}', K['tok'])
+        s2, b2, _ = select(f'vault_documents?select=id&circle_id=eq.{fam}', K['tok'])
+        s3, b3, _ = select(f'pay_items?select=id&circle_id=eq.{fam}', K['tok'])
+        check('kid device sees its missions, not the Vault or Pay tracker',
+              s == 200 and len(b) == 2 and b2 == [] and b3 == [], f'{s} {b} {b2} {b3}')
+        s, prof, _ = rpc('famliq_kid_profile', {}, K['tok'])
+        check('kid device reads its profile and family names', s == 200 and isinstance(prof, dict) and prof['child']['name'] == 'Alward'
+              and len(prof['adults']) >= 2, f'{s} {err_text(prof)[:200]}')
+        from datetime import datetime, timezone, timedelta
+        today = (datetime.now(timezone.utc) + timedelta(hours=4)).date().isoformat()
+        s, b, _ = rpc('kid_mark_done', {'p_mission': mis, 'p_on': today, 'p_photo': None, 'p_note': None, 'p_by_kid': True}, K['tok'])
+        check('a photo mission needs a photo', s >= 400 and 'photo' in err_text(b).lower(), f'{s} {err_text(b)[:200]}')
+        photo = f'{fam}/{kid}/e2e-proof.png'
+        KPNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        kh = {'apikey': ANON, 'Authorization': f'Bearer {K["tok"]}', 'Content-Type': 'image/png', 'x-upsert': 'false'}
+        s, b = raw('POST', f'{BASE}/storage/v1/object/kids/{photo}', KPNG, kh)
+        check('kid device uploads the proof photo', s in (200, 201), f'{s} {b[:200]!r}')
+        s, b = raw('POST', f'{BASE}/storage/v1/object/kids/{fam}/{kid2}/e2e-nope.png', KPNG, kh)
+        check("kid device cannot put photos in a sibling's folder", s >= 400, f'{s}')
+        s, run, _ = rpc('kid_mark_done', {'p_mission': mis, 'p_on': today, 'p_photo': photo, 'p_note': 'Done!', 'p_by_kid': True}, K['tok'])
+        s2, b2, _ = rpc('kid_mark_done', {'p_mission': mis2, 'p_on': today, 'p_photo': None, 'p_note': None, 'p_by_kid': True}, K['tok'])
+        s3, bal, _ = rpc('kid_balance', {'p_child': kid}, K['tok'])
+        check('kid device marks missions done; points land for the one without a photo', s == 200 and s2 == 200 and bal == 15, f'{s} {s2} {bal}')
+        s, b, _ = kinsert('kid_points', {'circle_id': fam, 'child_id': kid, 'delta': 999, 'reason': 'adjust'}, K['tok'])
+        check('kid device cannot give itself points', s >= 400)
+        s, b = raw('GET', f'{BASE}/storage/v1/object/authenticated/kids/{photo}', None, {'apikey': ANON, 'Authorization': f'Bearer {O["tok"]}'})
+        check('parent opens the proof photo', s == 200, f'{s}')
+        s, b, _ = rpc('review_kid_run', {'p_run': run, 'p_approve': True, 'p_note': None, 'p_keep_points': True}, O['tok'])
+        s2, bal, _ = rpc('kid_balance', {'p_child': kid}, O['tok'])
+        check('parent approves the photo; points land', s in (200, 204) and bal == 35, f'{s} {bal}')
+        s, req, _ = rpc('kid_request_reward', {'p_reward': rew, 'p_child': kid}, K['tok'])
+        s2, b2, _ = rpc('decide_reward_request', {'p_request': req, 'p_approve': True}, M['tok'])
+        s3, bal, _ = rpc('kid_balance', {'p_child': kid}, O['tok'])
+        check('kid asks for a reward; parent approves; points are spent', s == 200 and s2 in (200, 204) and bal == 5, f'{s} {s2} {bal}')
+        s, b, _ = rpc('kid_request_reward', {'p_reward': rew, 'p_child': kid2}, K['tok'])
+        check('kid device cannot ask for a sibling', s >= 400)
+        s, b, _ = rpc('send_kid_cheer', {'p_child': kid, 'p_badge': 'hard_worker', 'p_points': 50, 'p_note': 'Proud of you'}, M['tok'])
+        s2, b2, _ = select(f'kid_cheers?select=note&child_id=eq.{kid}', K['tok'])
+        check('parent sends a cheer with bonus points; the kid sees it', s == 200 and b2 and b2[0]['note'] == 'Proud of you', f'{s} {b2}')
+        s, b, _ = kinsert('family_challenges', {'circle_id': fam, 'title': 'Everyone finishes their tasks', 'days': 5,
+                                                'starts_on': today, 'people': [O['id'], kid, kid2], 'created_by': O['id']}, O['tok'])
+        chal = b[0]['id'] if s == 201 and b else None
+        s2, b2, _ = rpc('challenge_checkin', {'p_challenge': chal, 'p_person': kid, 'p_on': today, 'p_done': True}, K['tok'])
+        s3, b3, _ = rpc('challenge_checkin', {'p_challenge': chal, 'p_person': kid2, 'p_on': today, 'p_done': True}, K['tok'])
+        check('family challenge: the kid checks in for themselves only', chal and s2 in (200, 204) and s3 >= 400, f'{s} {s2} {s3}')
+        s, b, _ = rpc('remove_kid_device', {'p_user': K['id']}, O['tok'])
+        s2, b2, _ = select(f'kid_missions?select=id&child_id=eq.{kid}', K['tok'])
+        check('parent removes the device; it loses access', s in (200, 204) and b2 == [], f'{s} {b2}')
+    s, b, _ = rpc('create_kid_device_code', {'p_child': kid}, X['tok'])
+    check('outsider cannot make a code for the child', s >= 400)
+    s, b, _ = select(f'kid_points?select=id&circle_id=eq.{fam}', X['tok'])
+    check('outsider sees no points', s == 200 and b == [], f'{s} {b}')
+    rpc('delete_family_child', {'p_child': kid}, O['tok'])
+    rpc('delete_family_child', {'p_child': kid2}, O['tok'])
+
 passed = sum(results); total = len(results)
 print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
 PY
@@ -545,11 +634,12 @@ echo "== cleaning up test accounts"
 # Vault files of test families (normally already removed by the checks above)
 for id in $(docker exec supabase-db psql -U postgres -d postgres -tAc "select c.id from public.circles c join auth.users u on u.id = c.owner_id where u.email like '%@e2e.famliq.test'"); do
   [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || continue
-  docker exec supabase-db psql -U supabase_admin -d postgres -qtAc "delete from storage.objects where bucket_id = 'vault' and name like '$id/%'" >/dev/null 2>&1
-  find /opt/famliq/volumes/storage -type d -path "*/vault/$id" -prune -exec rm -rf {} + 2>/dev/null
+  docker exec supabase-db psql -U supabase_admin -d postgres -qtAc "delete from storage.objects where bucket_id in ('vault', 'kids') and name like '$id/%'" >/dev/null 2>&1
+  find /opt/famliq/volumes/storage -type d \( -path "*/vault/$id" -o -path "*/kids/$id" \) -prune -exec rm -rf {} + 2>/dev/null
 done
 docker exec -i supabase-db psql -U postgres -d postgres -qtA <<SQL
 delete from public.circles where owner_id in (select id from auth.users where email like '%@e2e.famliq.test');
+delete from auth.users where is_anonymous and raw_user_meta_data ->> 'famliq_e2e' = '1';
 delete from auth.users where email like '%@e2e.famliq.test';
 select 'remaining test users: ' || count(*) from auth.users where email like '%@e2e.famliq.test';
 SQL
