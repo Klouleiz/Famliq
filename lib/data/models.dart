@@ -3,8 +3,10 @@
 library;
 
 import 'pay.dart';
+import 'school.dart';
 
 export 'pay.dart' show PayItem, PayRecord, PaySettings;
+export 'school.dart' show SchoolSubject, Homework, Exam, Timetable, SchoolNote;
 
 class Family {
   const Family({required this.id, required this.name, required this.timezone, required this.ownerId});
@@ -452,6 +454,11 @@ class FamilySnapshot {
     this.payItems = const [],
     this.payRecords = const [],
     this.paySettings,
+    this.subjects = const [],
+    this.homework = const [],
+    this.exams = const [],
+    this.timetables = const [],
+    this.schoolNotes = const [],
     this.clockOffset = Duration.zero,
   });
   final List<Pickup> pickups;
@@ -475,6 +482,13 @@ class FamilySnapshot {
 
   /// Null until the organizer changes a setting (defaults apply).
   final PaySettings? paySettings;
+
+  /// School: per-child subjects, homework, exams, timetables, and notes from school.
+  final List<SchoolSubject> subjects;
+  final List<Homework> homework;
+  final List<Exam> exams;
+  final List<Timetable> timetables;
+  final List<SchoolNote> schoolNotes;
 
   FamilyChild? child(String id) {
     for (final c in children) {

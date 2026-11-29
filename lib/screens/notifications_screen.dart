@@ -7,6 +7,7 @@ import '../state/family_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'pay/pay_widgets.dart';
+import 'school/school_widgets.dart';
 
 enum _Filter { all, needsYou, family }
 
@@ -20,6 +21,7 @@ class _Item {
     this.when,
     this.pickup,
     this.payment,
+    this.school,
   });
   final bool needsYou;
   final IconData icon;
@@ -33,6 +35,9 @@ class _Item {
 
   /// A payment that is late or due soon (opens it).
   final PayDue? payment;
+
+  /// Homework, an exam or a note from school (opens it).
+  final Object? school;
 }
 
 /// ST1 — Notifications: what needs you, and what changed in the family.
@@ -103,6 +108,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         title: late ? '${d.item.title} is ${dueLabel(d, today)}' : '${d.item.title} is due ${shortDay(d.dueOn)}',
         subtitle: '${d.item.amountChanges ? '≈ ' : ''}${money(d.amount)} ${f.currency} · tap to mark it paid',
         payment: d,
+      ));
+    }
+    for (final a in f.schoolAlerts()) {
+      items.add(_Item(
+        needsYou: true,
+        icon: Icons.school_outlined,
+        color: a.urgent ? FamliqColors.danger : FamliqColors.teal,
+        title: a.title,
+        subtitle: a.subtitle,
+        school: a.target,
       ));
     }
     for (final m in data.members) {
@@ -195,7 +210,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         for (var i = 0; i < items.length; i++) ...[
           if (i > 0) const Divider(indent: 80, endIndent: 18),
           InkWell(
-            onTap: items[i].payment == null ? null : () => openPayDue(context, f, items[i].payment!),
+            onTap: items[i].payment != null
+                ? () => openPayDue(context, f, items[i].payment!)
+                : items[i].school != null
+                    ? () => openSchoolTarget(context, f, items[i].school!)
+                    : null,
             borderRadius: BorderRadius.circular(24),
             child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),

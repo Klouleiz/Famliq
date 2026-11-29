@@ -7,6 +7,7 @@ import '../data/famliq_api.dart';
 import '../data/health.dart';
 import '../data/models.dart';
 import '../data/pay.dart';
+import '../data/school.dart';
 
 /// One place for the selected family and its data, shared by every tab and sub-page.
 class FamilyController extends ChangeNotifier {
@@ -56,7 +57,7 @@ class FamilyController extends ChangeNotifier {
       .toList();
 
   /// Pickups to answer plus payments that need this adult (late or due soon).
-  int get needsMeCount => needsMe.length + paymentsForMe().length;
+  int get needsMeCount => needsMe.length + paymentsForMe().length + schoolAlerts().length;
 
   String nameFor(String id) => _data?.nameFor(id, ownerId: family.ownerId) ?? 'Family member';
   String labelFor(String id) =>
@@ -406,6 +407,299 @@ class FamilyController extends ChangeNotifier {
   Future<void> savePaySettings(PaySettings s) async {
     await api.savePaySettings(family.id, s);
     await load();
+  }
+
+  // ── School ───────────────────────────────────────────────────────────────
+
+  List<FamilyChild> get kids => _data?.children ?? const [];
+  List<SchoolSubject> get allSubjects => _data?.subjects ?? const [];
+  List<Homework> get allHomework => _data?.homework ?? const [];
+  List<Exam> get allExams => _data?.exams ?? const [];
+  List<SchoolNote> get allSchoolNotes => _data?.schoolNotes ?? const [];
+  bool get hasSchool =>
+      allHomework.isNotEmpty || allExams.isNotEmpty || allSchoolNotes.isNotEmpty || (_data?.timetables ?? const []).isNotEmpty;
+
+  List<SchoolSubject> subjectsOf(String childId) => [for (final s in allSubjects) if (s.childId == childId) s];
+  SchoolSubject? subject(String? id) {
+    if (id == null) return null;
+    for (final s in allSubjects) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  String subjectName(String? id) => subject(id)?.name ?? '';
+  Homework? homework(String id) => allHomework.where((h) => h.id == id).firstOrNull;
+  Exam? exam(String id) => allExams.where((e) => e.id == id).firstOrNull;
+  SchoolNote? schoolNote(String id) => allSchoolNotes.where((n) => n.id == id).firstOrNull;
+  Timetable? timetableOf(String childId) => (_data?.timetables ?? const <Timetable>[]).where((t) => t.childId == childId).firstOrNull;
+
+  List<Exam> examsOf(String childId) => [for (final e in allExams) if (e.childId == childId) e]
+    ..sort((a, b) => a.examOn.compareTo(b.examOn));
+
+  /// Calendar items for one child (events marked "for" them, and their pickups).
+  List<CalItem> itemsForChild(String childId, DateTime from, DateTime to) =>
+      itemsBetween(from, to).where((i) => i.forIds.contains(childId)).toList();
+
+  /// The subject for [kind] (or [name]) for this child, added if it isn't there yet.
+  Future<String> ensureSubject(String childId, {required SubjectKind kind, String? name, String? teacher}) async {
+    final wanted = (name ?? kind.label).trim();
+    for (final s in subjectsOf(childId)) {
+      if (s.name.toLowerCase() == wanted.toLowerCase()) return s.id;
+    }
+    return api.insertRow('school_subjects', {
+      'circle_id': family.id,
+      'child_id': childId,
+      'name': wanted,
+      'kind': kind.name,
+      'teacher': (teacher ?? '').trim().isEmpty ? null : teacher!.trim(),
+    });
+  }
+
+  Future<void> saveSubject(SchoolSubject s, {bool isNew = false}) async {
+    final row = {
+      'circle_id': family.id,
+      'child_id': s.childId,
+      'name': s.name.trim(),
+      'kind': s.kind.name,
+      'teacher': (s.teacher ?? '').trim().isEmpty ? null : s.teacher!.trim(),
+    };
+    if (isNew) {
+      await api.insertRow('school_subjects', row);
+    } else {
+      await api.updateRow('school_subjects', s.id, row);
+    }
+    await load();
+  }
+
+  Future<void> deleteSubject(SchoolSubject s) async {
+    await api.deleteRow('school_subjects', s.id);
+    await load();
+  }
+
+  Future<String> saveHomework(Homework h, {bool isNew = false}) async {
+    final id = isNew ? await api.insertRow('school_homework', h.toRow(family.id)) : h.id;
+    if (!isNew) await api.updateRow('school_homework', h.id, h.toRow(family.id));
+    await load();
+    return id;
+  }
+
+  Future<void> setHomeworkDone(Homework h, bool done) async {
+    await api.updateRow('school_homework', h.id, {
+      'done_at': done ? DateTime.now().toUtc().toIso8601String() : null,
+      'done_by': done ? userId : null,
+    });
+    await load();
+  }
+
+  Future<void> setHomeworkSteps(Homework h, List<HomeworkStep> steps) async {
+    await api.updateRow('school_homework', h.id, {'steps': [for (final s in steps) s.toJson()]});
+    await load();
+  }
+
+  Future<void> deleteHomework(Homework h) async {
+    await api.deleteRow('school_homework', h.id);
+    await load();
+  }
+
+  /// Saves an exam; with [addToCalendar] it also keeps a matching School event on the family calendar.
+  Future<String> saveExam(Exam e, {bool isNew = false, bool addToCalendar = false}) async {
+    var exam = e;
+    final existing = exam.eventId == null ? null : _data?.events.where((x) => x.id == exam.eventId).firstOrNull;
+    if (addToCalendar) {
+      final subject = subjectName(exam.subjectId);
+      final allDay = exam.examTime == null;
+      final start = allDay ? exam.examOn : atTime(exam.examOn, exam.examTime!);
+      final eventId = await api.saveEvent(
+        familyId: family.id,
+        eventId: existing?.id,
+        title: subject.isEmpty ? 'Exam — ${exam.topic}' : '$subject exam — ${exam.topic}',
+        category: EventCategory.school,
+        localStart: wallParam(start),
+        localEnd: wallParam(start.add(allDay ? const Duration(hours: 23, minutes: 59) : const Duration(hours: 1))),
+        allDay: allDay,
+        location: null,
+        notes: null,
+        driverId: null,
+        forIds: [exam.childId],
+        weekly: false,
+      );
+      exam = exam.copyWith(eventId: eventId);
+    } else if (existing != null) {
+      try {
+        await api.deleteEvent(existing.id);
+      } catch (_) {}
+      exam = Exam(
+        id: exam.id, childId: exam.childId, subjectId: exam.subjectId, topic: exam.topic, examOn: exam.examOn,
+        examTime: exam.examTime, prep: exam.prep, score: exam.score, grade: exam.grade, notes: exam.notes,
+      );
+    }
+    final id = isNew ? await api.insertRow('school_exams', exam.toRow(family.id)) : exam.id;
+    if (!isNew) await api.updateRow('school_exams', exam.id, exam.toRow(family.id));
+    await load();
+    return id;
+  }
+
+  Future<void> updatePrep(Exam e, List<PrepSession> prep) async {
+    await api.updateRow('school_exams', e.id, {'prep': [for (final p in prep) p.toJson()]});
+    await load();
+  }
+
+  Future<void> setExamResult(Exam e, {double? score, String? grade}) async {
+    await api.updateRow('school_exams', e.id, {'score': score, 'grade': (grade ?? '').trim().isEmpty ? null : grade!.trim()});
+    await load();
+  }
+
+  Future<void> deleteExam(Exam e) async {
+    if (e.eventId != null) {
+      try {
+        await api.deleteEvent(e.eventId!);
+      } catch (_) {}
+    }
+    await api.deleteRow('school_exams', e.id);
+    await load();
+  }
+
+  /// Saves a timetable; with [pickups] it keeps one weekly "School pick-up" event per school day at the end time.
+  Future<void> saveTimetable(Timetable t, {required bool pickups}) async {
+    final known = {for (final e in _data?.events ?? const <FamilyEvent>[]) e.id};
+    for (final id in t.pickupEventIds.where(known.contains)) {
+      try {
+        await api.deleteEvent(id);
+      } catch (_) {}
+    }
+    final ids = <String>[];
+    final ends = t.endsAt;
+    if (pickups && ends != null) {
+      final today = familyToday();
+      final child = kids.where((k) => k.id == t.childId).firstOrNull;
+      for (final day in t.days) {
+        final first = today.add(Duration(days: (day - today.weekday) % 7));
+        final start = atTime(first, ends);
+        ids.add(await api.saveEvent(
+          familyId: family.id,
+          eventId: null,
+          title: 'School pick-up${child == null ? '' : ' · ${child.name}'}',
+          category: EventCategory.school,
+          localStart: wallParam(start),
+          localEnd: wallParam(start.add(const Duration(minutes: 30))),
+          allDay: false,
+          location: null,
+          notes: null,
+          driverId: null,
+          forIds: [t.childId],
+          weekly: true,
+        ));
+      }
+    }
+    await api.saveTimetable(Timetable(childId: t.childId, days: t.days, slots: t.slots, endsAt: t.endsAt, pickupEventIds: ids)
+        .toRow(family.id));
+    await load();
+  }
+
+  Future<String> saveSchoolNote(SchoolNote n, {bool isNew = false, bool addToCalendar = false}) async {
+    var row = n.toRow(family.id);
+    final existing = n.eventId == null ? null : _data?.events.where((x) => x.id == n.eventId).firstOrNull;
+    final on = n.eventOn;
+    if (addToCalendar && on != null) {
+      final allDay = n.eventStart == null;
+      final start = atTime(on, n.eventStart ?? '00:00');
+      final end = allDay ? start.add(const Duration(hours: 23, minutes: 59)) : atTime(on, n.eventEnd ?? _plusHour(n.eventStart!));
+      final eventId = await api.saveEvent(
+        familyId: family.id,
+        eventId: existing?.id,
+        title: n.title.trim(),
+        category: EventCategory.school,
+        localStart: wallParam(start),
+        localEnd: wallParam(end),
+        allDay: allDay,
+        location: null,
+        notes: null,
+        driverId: null,
+        forIds: n.childId == null ? [for (final k in kids) k.id] : [n.childId!],
+        weekly: false,
+      );
+      row = {...row, 'event_id': eventId};
+    } else if (existing != null && !addToCalendar) {
+      try {
+        await api.deleteEvent(existing.id);
+      } catch (_) {}
+      row = {...row, 'event_id': null};
+    }
+    final id = isNew ? await api.insertRow('school_notes', row) : n.id;
+    if (!isNew) await api.updateRow('school_notes', n.id, row);
+    await load();
+    return id;
+  }
+
+  static String _plusHour(String hhmm) {
+    final h = (int.tryParse(hhmm.split(':').first) ?? 0) + 1;
+    return '${(h > 23 ? 23 : h).toString().padLeft(2, '0')}:${h > 23 ? '59' : hhmm.split(':').last}';
+  }
+
+  /// Sign, RSVP or mark done; [signedDocId] links the signed slip saved in the Vault.
+  Future<void> respondToNote(SchoolNote n, String? response, {String? signedDocId}) async {
+    await api.updateRow('school_notes', n.id, {
+      'response': response,
+      'responded_by': response == null ? null : userId,
+      'responded_at': response == null ? null : DateTime.now().toUtc().toIso8601String(),
+      if (signedDocId != null) 'signed_doc_id': signedDocId,
+    });
+    await load();
+  }
+
+  Future<void> deleteSchoolNote(SchoolNote n) async {
+    if (n.eventId != null) {
+      try {
+        await api.deleteEvent(n.eventId!);
+      } catch (_) {}
+    }
+    await api.deleteRow('school_notes', n.id);
+    await load();
+  }
+
+  /// A file for school (homework page, report card, signed slip) — saved in Vault › School for the family.
+  Future<String> addSchoolFile({required String title, required Uint8List bytes, required String fileName, required String mime}) =>
+      addDocument(title: title, folder: VaultFolder.school, private: false, remind: false, bytes: bytes, fileName: fileName, mime: mime);
+
+  /// What needs an adult's attention at school: slips to sign, meetings to answer, homework due, exams soon.
+  List<({String title, String subtitle, bool urgent, Object target})> schoolAlerts() {
+    final today = familyToday();
+    final out = <({String title, String subtitle, bool urgent, Object target})>[];
+    String who(String? childId) => childId == null ? 'All the children' : nameFor(childId);
+    for (final n in allSchoolNotes.where((n) => n.needsAction)) {
+      final by = n.actionBy;
+      out.add((
+        title: n.kind == NoteKind.permission ? 'Sign: ${n.title}' : 'Reply: ${n.title}',
+        subtitle: [who(n.childId), if (by != null) 'by ${weekdayName(by.weekday)} ${by.day} ${monthNames[by.month - 1].substring(0, 3)}']
+            .join(' · '),
+        urgent: by != null && !by.isAfter(today.add(const Duration(days: 1))),
+        target: n,
+      ));
+    }
+    for (final h in allHomework.where((h) => !h.done && h.remind != HomeworkRemind.none)) {
+      final days = h.dueOn.difference(today).inDays;
+      final show = days < 0 ? days >= -3 : (h.remind == HomeworkRemind.sameDay ? days == 0 : days <= 1);
+      if (!show) continue;
+      out.add((
+        title: '${h.title} · ${homeworkDue(h, today).toLowerCase()}',
+        subtitle: [nameFor(h.childId), if (subjectName(h.subjectId).isNotEmpty) subjectName(h.subjectId)].join(' · '),
+        urgent: days <= 0,
+        target: h,
+      ));
+    }
+    for (final e in allExams.where((e) => !e.hasResult)) {
+      final days = e.examOn.difference(today).inDays;
+      if (days < 0 || days > 2) continue;
+      final subject = subjectName(e.subjectId);
+      out.add((
+        title: '${subject.isEmpty ? e.topic : '$subject exam'} ${examCountdown(e.examOn, today).toLowerCase()}',
+        subtitle: [nameFor(e.childId), if (e.prep.isNotEmpty) 'prep ${e.prepDone} of ${e.prep.length}'].join(' · '),
+        urgent: days == 0,
+        target: e,
+      ));
+    }
+    return out;
   }
 
   // ── Vault ────────────────────────────────────────────────────────────────

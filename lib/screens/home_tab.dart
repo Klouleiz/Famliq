@@ -10,6 +10,7 @@ import '../widgets/calendar_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/pickup_card.dart';
 import 'pay/pay_widgets.dart';
+import 'school/school_screen.dart';
 
 /// HM1 — Home: greeting, what needs you, the family at a glance, and school pickups.
 class HomeTab extends StatefulWidget {
@@ -25,6 +26,7 @@ class HomeTab extends StatefulWidget {
     required this.onOpenHealth,
     required this.onOpenVault,
     required this.onOpenPay,
+    required this.onOpenSchool,
   });
   final FamilyController family;
   final VoidCallback onOpenNotifications;
@@ -36,6 +38,7 @@ class HomeTab extends StatefulWidget {
   final VoidCallback onOpenHealth;
   final VoidCallback onOpenVault;
   final VoidCallback onOpenPay;
+  final VoidCallback onOpenSchool;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -208,6 +211,10 @@ class _HomeTabState extends State<HomeTab> {
       if (f.canSeePay && f.payItems.isNotEmpty) ...[
         const SizedBox(height: 12),
         PayHomeCard(family: f, onTap: widget.onOpenPay),
+      ],
+      if (f.kids.isNotEmpty && f.hasSchool) ...[
+        const SizedBox(height: 12),
+        SchoolHomeCard(family: f, onTap: widget.onOpenSchool),
       ],
       GroupHeading('Family', trailing: TextButton(onPressed: widget.onOpenFamily, child: const Text('See all'))),
       SizedBox(

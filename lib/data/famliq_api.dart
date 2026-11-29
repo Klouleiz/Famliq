@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
 import 'pay.dart';
+import 'school.dart';
 
 /// Every read and write the pilot makes. Permission checks live in Postgres
 /// (row-level security and security-definer functions); this class only calls them.
@@ -116,6 +117,11 @@ class FamliqApi {
       _table('pay_items', familyId, order: 'created_at'),
       _table('pay_records', familyId, order: 'paid_on'),
       _table('pay_settings', familyId),
+      _table('school_subjects', familyId, order: 'created_at'),
+      _table('school_homework', familyId, order: 'due_on'),
+      _table('school_exams', familyId, order: 'exam_on'),
+      _table('school_timetables', familyId),
+      _table('school_notes', familyId, order: 'created_at'),
     ]);
     final clock = await _clockOffset(familyId);
     final medicineIds = [for (final r in results[7]) r['id'] as String];
@@ -134,6 +140,11 @@ class FamliqApi {
       payItems: results[9].map(PayItem.fromRow).toList(),
       payRecords: results[10].map(PayRecord.fromRow).toList(),
       paySettings: results[11].isEmpty ? null : PaySettings.fromRow(results[11].first),
+      subjects: results[12].map(SchoolSubject.fromRow).toList(),
+      homework: results[13].map(Homework.fromRow).toList(),
+      exams: results[14].map(Exam.fromRow).toList(),
+      timetables: results[15].map(Timetable.fromRow).toList(),
+      schoolNotes: results[16].map(SchoolNote.fromRow).toList(),
       clockOffset: clock,
     );
   }
@@ -261,6 +272,23 @@ class FamliqApi {
 
   Future<void> deleteVaccination(String id) async {
     await client.rpc('delete_vaccination', params: {'p_vaccination': id});
+  }
+
+  // ── School (SC1–SC13): plain table writes, checked by the server's row rules ──
+
+  Future<String> insertRow(String table, Map<String, dynamic> row) async =>
+      (await client.from(table).insert(row).select('id').single())['id'] as String;
+
+  Future<void> updateRow(String table, String id, Map<String, dynamic> row) async {
+    await client.from(table).update(row).eq('id', id);
+  }
+
+  Future<void> deleteRow(String table, String id) async {
+    await client.from(table).delete().eq('id', id);
+  }
+
+  Future<void> saveTimetable(Map<String, dynamic> row) async {
+    await client.from('school_timetables').upsert(row);
   }
 
   // ── Pay tracker (PT1–PT16) ─────────────────────────────────────────────────
@@ -513,6 +541,10 @@ String friendlyError(Object error) {
     }
     if (message.contains('Only the person who added this document')) {
       return 'Only the person who added this document or the organizer can change it.';
+    }
+    if (error.code == '23505' && message.contains('school_subjects')) return 'That subject is already there for this child.';
+    if (error.code == '42501' || message.contains('row-level security')) {
+      return 'That isn’t part of this family any more. Pull down to refresh.';
     }
     if (message.contains('Only the person who added this payment')) {
       return 'Only the person who added this payment or the organizer can change it.';

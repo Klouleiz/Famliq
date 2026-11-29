@@ -19,6 +19,12 @@ import 'package:famliq/screens/members_screen.dart';
 import 'package:famliq/screens/pay/pay_detail.dart';
 import 'package:famliq/screens/pay/pay_forms.dart';
 import 'package:famliq/screens/pay/pay_screens.dart';
+import 'package:famliq/screens/school/exam_screens.dart';
+import 'package:famliq/screens/school/grades_screens.dart';
+import 'package:famliq/screens/school/homework_screens.dart';
+import 'package:famliq/screens/school/notes_screens.dart';
+import 'package:famliq/screens/school/school_screen.dart';
+import 'package:famliq/screens/school/timetable_screens.dart';
 import 'package:famliq/screens/shell.dart';
 import 'package:famliq/screens/vault_details_screen.dart';
 import 'package:famliq/screens/vault_document_screen.dart';
@@ -153,4 +159,18 @@ void main() {
   testWidgets('49 home with pay', (t) => shot(t, '49-home-pay', MainShell(family: previewFamily(), theme: theme())));
   testWidgets('50 pay tracker dark', (t) => shot(t, '50-pay-tracker-dark', PayTrackerScreen(family: previewFamily()),
       brightness: Brightness.dark));
+  testWidgets('51 school', (t) => shot(t, '51-school', SchoolScreen(family: previewFamily())));
+  testWidgets('52 homework', (t) => shot(t, '52-homework', HomeworkScreen(family: previewFamily(), homeworkId: 'hw1')));
+  testWidgets('53 add homework', (t) => shot(t, '53-add-homework', HomeworkEditor(family: previewFamily(), childId: 'k-rounza')));
+  testWidgets('54 exams', (t) => shot(t, '54-exams', ExamsScreen(family: previewFamily())));
+  testWidgets('55 prep plan', (t) => shot(t, '55-prep-plan', ExamScreen(family: previewFamily(), examId: 'ex1')));
+  testWidgets('56 grades', (t) => shot(t, '56-grades', GradesScreen(family: previewFamily())));
+  testWidgets('57 timetable', (t) => shot(t, '57-timetable', TimetableScreen(family: previewFamily())));
+  testWidgets('58 from school', (t) => shot(t, '58-from-school', SchoolNotesScreen(family: previewFamily())));
+  testWidgets('59 school empty', (t) => shot(t, '59-school-empty', SchoolScreen(family: previewFamily(school: false))));
+  testWidgets('60 add exam', (t) => shot(t, '60-add-exam', ExamEditor(family: previewFamily(), childId: 'k-rounza')));
+  testWidgets('61 subject', (t) => shot(t, '61-subject', SubjectScreen(family: previewFamily(), subjectId: 's-math')));
+  testWidgets('62 trip permission', (t) => shot(t, '62-trip-permission', SchoolNoteScreen(family: previewFamily(), noteId: 'n1')));
+  testWidgets('63 edit timetable', (t) => shot(t, '63-edit-timetable', TimetableEditor(family: previewFamily(), childId: 'k-rounza')));
+  testWidgets('64 school dark', (t) => shot(t, '64-school-dark', SchoolScreen(family: previewFamily()), brightness: Brightness.dark));
 }

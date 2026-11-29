@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:famliq/data/famliq_api.dart';
 import 'package:famliq/data/models.dart';
 import 'package:famliq/data/pay.dart';
+import 'package:famliq/data/school.dart';
 import 'package:famliq/state/family_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -16,7 +17,8 @@ FamilyController previewFamily(
     bool vault = true,
     bool health = true,
     bool pay = true,
-    bool payHidden = false}) {
+    bool payHidden = false,
+    bool school = true}) {
   final t = now ?? DateTime.now();
   final today = DateTime.utc(t.year, t.month, t.day);
   String wall(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
@@ -63,7 +65,78 @@ FamilyController previewFamily(
     PayRecord(id: 'r-rent', itemId: 'b3', dueOn: rentStart, paidOn: rentStart, amount: 8500, paidBy: 'u-maya',
         createdBy: 'u-maya'),
   ];
+  // School for Rounza: subjects, homework this week, exams with prep plans and past results, a timetable, notes.
+  const k = 'k-rounza';
+  List<PrepSession> prep(int examIn, int done) => [
+        for (var i = 0; i < 4; i++)
+          PrepSession(
+            on: today.add(Duration(days: examIn - 4 + i)),
+            title: const ['Fractions basics', 'Word problems', 'Practice test', 'Review mistakes'][i],
+            minutes: i == 2 ? 40 : 30,
+            done: i < done,
+          ),
+      ];
+  final schoolOn = school && health;
+  final subjects = [
+    const SchoolSubject(id: 's-math', childId: k, name: 'Math', kind: SubjectKind.math, teacher: 'Ms. Lina'),
+    const SchoolSubject(id: 's-sci', childId: k, name: 'Science', kind: SubjectKind.science),
+    const SchoolSubject(id: 's-eng', childId: k, name: 'English', kind: SubjectKind.english),
+    const SchoolSubject(id: 's-ar', childId: k, name: 'Arabic', kind: SubjectKind.arabic),
+    const SchoolSubject(id: 's-art', childId: k, name: 'Art', kind: SubjectKind.art),
+  ];
+  final homework = [
+    Homework(id: 'hw1', childId: k, subjectId: 's-math', title: 'Worksheet: fractions', dueOn: today.add(const Duration(days: 1)),
+        minutes: 30, details: 'Questions 1–12 on page 42. Show your working for the word problems.', vaultDocId: 'd6',
+        steps: const [HomeworkStep('Questions 1–6', done: true), HomeworkStep('Questions 7–12'), HomeworkStep('Parent checks')]),
+    Homework(id: 'hw2', childId: k, subjectId: 's-sci', title: 'Plant life cycle poster', dueOn: today.add(const Duration(days: 4))),
+    Homework(id: 'hw3', childId: k, subjectId: 's-eng', title: 'Read chapter 4', dueOn: today.add(const Duration(days: 2)),
+        doneAt: DateTime.utc(2026, 11, 20), doneBy: ownerId),
+  ];
+  final exams = [
+    Exam(id: 'ex1', childId: k, subjectId: 's-math', topic: 'Fractions', examOn: today.add(const Duration(days: 3)),
+        examTime: '08:00', prep: prep(3, 2)),
+    Exam(id: 'ex2', childId: k, subjectId: 's-sci', topic: 'Plants', examOn: today.add(const Duration(days: 8)),
+        examTime: '09:00', prep: prep(8, 1)),
+    Exam(id: 'ex3', childId: k, subjectId: 's-ar', topic: 'Reading', examOn: today.add(const Duration(days: 14)),
+        examTime: '08:00', prep: prep(14, 0)),
+    Exam(id: 'ex4', childId: k, subjectId: 's-math', topic: 'Unit 2 test', examOn: today.subtract(const Duration(days: 9)), score: 78),
+    Exam(id: 'ex5', childId: k, subjectId: 's-math', topic: 'Unit 1 test', examOn: today.subtract(const Duration(days: 40)), score: 88),
+    Exam(id: 'ex6', childId: k, subjectId: 's-sci', topic: 'Cells', examOn: today.subtract(const Duration(days: 12)), score: 91),
+    Exam(id: 'ex7', childId: k, subjectId: 's-eng', topic: 'Grammar', examOn: today.subtract(const Duration(days: 6)), score: 88),
+    Exam(id: 'ex8', childId: k, subjectId: 's-ar', topic: 'Dictation', examOn: today.subtract(const Duration(days: 15)), score: 84),
+    Exam(id: 'ex9', childId: k, subjectId: 's-art', topic: 'Portfolio', examOn: today.subtract(const Duration(days: 14)), grade: 'A'),
+  ];
+  const week = [
+    ['s-ar', 's-math', 's-sci', 's-eng', 's-art'],
+    ['s-ar', 's-math', 's-sci', 's-eng', 's-math'],
+    ['s-math', 's-sci', 's-eng', 's-ar', 's-art'],
+    ['s-ar', 's-math', 's-art', 's-eng', 's-sci'],
+    ['s-eng', 's-math', 's-sci', 's-ar', 's-math'],
+  ];
+  const periods = ['07:30', '08:20', '09:10', '10:30', '11:20'];
+  final timetable = Timetable(childId: k, endsAt: '13:45', slots: [
+    for (var d = 0; d < 5; d++)
+      for (var p = 0; p < periods.length; p++)
+        TimetableSlot(day: d + 1, time: periods[p], subjectId: week[d][p], room: week[d][p] == 's-sci' ? 'Lab 2' : 'Room 4B'),
+  ]);
+  final notes = [
+    SchoolNote(id: 'n1', childId: k, kind: NoteKind.permission, title: 'Sharjah Aquarium trip',
+        details: 'I allow my child to join the school trip. Pick-up at school 1:30 PM. Packed lunch needed.',
+        eventOn: today.add(const Duration(days: 5)), eventStart: '09:00', eventEnd: '13:00',
+        actionBy: today.add(const Duration(days: 4)), createdAt: DateTime.utc(2026, 11, 27)),
+    SchoolNote(id: 'n2', childId: k, kind: NoteKind.meeting, title: 'Parent–teacher meeting',
+        eventOn: today.add(const Duration(days: 2)), eventStart: '15:00', createdAt: DateTime.utc(2026, 11, 26)),
+    SchoolNote(id: 'n3', childId: k, kind: NoteKind.report, title: 'Term 1 report card', vaultDocId: 'd6',
+        createdAt: DateTime.utc(2026, 11, 25)),
+    SchoolNote(id: 'n4', kind: NoteKind.notice, title: 'Uniform day changed', details: 'Now Thursdays · both kids',
+        createdAt: DateTime.utc(2026, 11, 24)),
+  ];
   final data = FamilySnapshot(
+    subjects: schoolOn ? subjects : const [],
+    homework: schoolOn ? homework : const [],
+    exams: schoolOn ? exams : const [],
+    timetables: schoolOn ? [timetable] : const [],
+    schoolNotes: schoolOn ? notes : const [],
     payItems: pay && !payHidden ? payItems : const [],
     payRecords: pay && !payHidden ? payRecords : const [],
     paySettings: payHidden ? const PaySettings(hiddenFrom: ['u-maya']) : null,

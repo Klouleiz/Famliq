@@ -472,6 +472,71 @@ else:
     s2, b2, _ = select(f'pay_records?select=id&circle_id=eq.{fam}', O['tok'])
     check('member: removes their plan, and its payments go too', s in (200, 204) and s2 == 200 and b2 == [], f'{s} {err_text(b)[:200]} {b2}')
 
+# 12. School: subjects, homework, exams, timetable, notes from school (skipped on older servers)
+s, b, _ = select(f'school_homework?select=id&circle_id=eq.{fam}', O['tok'])
+if s == 404 or (s >= 400 and 'school_homework' in err_text(b)):
+    print('SKIP  school checks (migration 20261128000600 not applied yet)')
+else:
+    def hdr(tok, extra=None):
+        h = {'apikey': ANON, 'Authorization': f'Bearer {tok}', 'Prefer': 'return=representation'}
+        h.update(extra or {})
+        return h
+    def insert(table, row, tok, extra=None): return call('POST', f'{BASE}/rest/v1/{table}', row, hdr(tok, extra))
+    def patch(table, q, row, tok): return call('PATCH', f'{BASE}/rest/v1/{table}?{q}', row, hdr(tok))
+    def remove(table, q, tok): return call('DELETE', f'{BASE}/rest/v1/{table}?{q}', None, hdr(tok))
+    s, kid, _ = rpc('save_family_child', {'p_circle': fam, 'p_child': None, 'p_name': 'Alward', 'p_born_on': '2017-03-02'}, O['tok'])
+    check('owner: adds a child for school', s == 200 and isinstance(kid, str), f'{s} {err_text(kid)[:200]}')
+    s, b, _ = insert('school_subjects', {'circle_id': fam, 'child_id': kid, 'name': 'Math', 'kind': 'math', 'teacher': 'Ms. Lina'}, M['tok'])
+    sub = b[0]['id'] if s == 201 and b else None
+    check('member: adds a subject, and is recorded as who added it', s == 201 and b and b[0]['created_by'] == M['id'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = insert('school_subjects', {'circle_id': fam, 'child_id': kid, 'name': ' math '}, M['tok'])
+    check('the same subject twice is refused', s >= 400)
+    s, b, _ = insert('school_homework', {'circle_id': fam, 'child_id': kid, 'subject_id': sub, 'title': 'Worksheet: fractions',
+                                         'due_on': '2026-11-25', 'minutes': 30,
+                                         'steps': [{'text': 'Questions 1–6', 'done': True}, {'text': 'Parent checks', 'done': False}]}, M['tok'])
+    hw = b[0]['id'] if s == 201 and b else None
+    check('member: adds homework with steps', s == 201 and hw, f'{s} {err_text(b)[:200]}')
+    s, b, _ = patch('school_homework', f'id=eq.{hw}', {'done_at': '2026-11-24T15:00:00Z', 'done_by': O['id']}, O['tok'])
+    check('owner: marks it done', s == 200 and b and b[0]['done_by'] == O['id'], f'{s} {err_text(b)[:200]}')
+    s, b, _ = insert('school_homework', {'circle_id': fam, 'child_id': kid, 'title': 'X', 'due_on': '2026-11-25'}, X['tok'])
+    check('outsider: cannot add homework to the family', s >= 400)
+    s, b, _ = select(f'school_homework?select=id&circle_id=eq.{fam}', X['tok'])
+    check('outsider: sees no homework', s == 200 and b == [], f'{s} {err_text(b)[:200]}')
+    s, b, _ = patch('school_homework', f'id=eq.{hw}', {'title': 'changed by outsider'}, X['tok'])
+    s2, b2, _ = select(f'school_homework?select=title&id=eq.{hw}', O['tok'])
+    check('outsider: cannot change homework', s2 == 200 and b2 and b2[0]['title'] == 'Worksheet: fractions', f'{b2}')
+    s, b, _ = insert('school_exams', {'circle_id': fam, 'child_id': kid, 'subject_id': sub, 'topic': 'Fractions',
+                                      'exam_on': '2026-11-26', 'exam_time': '08:00',
+                                      'prep': [{'on': '2026-11-24', 'at': '18:30', 'min': 30, 'title': 'Practice test', 'done': False}]}, O['tok'])
+    ex = b[0]['id'] if s == 201 and b else None
+    check('owner: adds an exam with a prep plan', s == 201 and ex, f'{s} {err_text(b)[:200]}')
+    s, b, _ = patch('school_exams', f'id=eq.{ex}', {'score': 120}, O['tok'])
+    check('a score above 100% is refused', s >= 400)
+    s, b, _ = patch('school_exams', f'id=eq.{ex}', {'score': 78}, M['tok'])
+    check('member: adds the result', s == 200 and b and float(b[0]['score']) == 78, f'{s} {err_text(b)[:200]}')
+    s, b, _ = insert('school_timetables', {'child_id': kid, 'circle_id': fam, 'days': [1, 2, 3, 4, 5],
+                                           'slots': [{'d': 1, 't': '07:30', 's': sub, 'r': 'Room 4B'}], 'ends_at': '13:45'},
+                     O['tok'], {'Prefer': 'return=representation,resolution=merge-duplicates'})
+    s2, b2, _ = insert('school_timetables', {'child_id': kid, 'circle_id': fam, 'days': [1, 2, 3, 4, 5], 'slots': [], 'ends_at': '14:00'},
+                       M['tok'], {'Prefer': 'return=representation,resolution=merge-duplicates'})
+    check('timetable saves, and saving again replaces it', s == 201 and s2 in (200, 201) and b2 and b2[0]['ends_at'].startswith('14:00'), f'{s} {s2} {err_text(b2)[:200]}')
+    s, b, _ = insert('school_notes', {'circle_id': fam, 'child_id': kid, 'kind': 'permission', 'title': 'Sharjah Aquarium trip',
+                                      'event_on': '2026-12-03', 'event_start': '09:00', 'event_end': '13:00', 'action_by': '2026-12-02'}, O['tok'])
+    note = b[0]['id'] if s == 201 and b else None
+    check('owner: adds a permission slip from school', s == 201 and note, f'{s} {err_text(b)[:200]}')
+    s, b, _ = insert('school_notes', {'circle_id': fam, 'child_id': None, 'kind': 'notice', 'title': 'Uniform day changed'}, M['tok'])
+    check('member: adds a notice for all the children', s == 201, f'{s} {err_text(b)[:200]}')
+    s, b, _ = patch('school_notes', f'id=eq.{note}', {'response': 'signed', 'responded_by': M['id'], 'responded_at': '2026-11-29T06:00:00Z'}, M['tok'])
+    check('member: signs it', s == 200 and b and b[0]['response'] == 'signed', f'{s} {err_text(b)[:200]}')
+    s, b, _ = remove('school_exams', f'id=eq.{ex}', X['tok'])
+    s2, b2, _ = select(f'school_exams?select=id&id=eq.{ex}', O['tok'])
+    check('outsider: cannot remove an exam', s2 == 200 and len(b2) == 1, f'{b2}')
+    s, b, _ = rpc('delete_family_child', {'p_child': kid}, O['tok'])
+    s2, b2, _ = select(f'school_homework?select=id&circle_id=eq.{fam}', O['tok'])
+    s3, b3, _ = select(f'school_notes?select=title&circle_id=eq.{fam}', O['tok'])
+    check("removing the child removes their school things (notes for all children stay)",
+          s in (200, 204) and b2 == [] and [n['title'] for n in b3] == ['Uniform day changed'], f'{s} {b2} {b3}')
+
 passed = sum(results); total = len(results)
 print(f'\n== RESULT: {passed}/{total} checks passed' + ('' if passed == total else '  (see FAIL lines)'))
 PY

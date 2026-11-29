@@ -20,6 +20,7 @@ import 'more_tab.dart';
 import 'notifications_screen.dart';
 import 'pay/pay_forms.dart';
 import 'pay/pay_screens.dart';
+import 'school/school_screen.dart';
 import 'start_family_screen.dart';
 import 'vault_document_screen.dart';
 import 'vault_tab.dart';
@@ -46,6 +47,7 @@ class _MainShellState extends State<MainShell> {
   void _openCalendar() => _push(CalendarScreen(family: f));
   void _openHealth() => _push(HealthHomeScreen(family: f));
   void _openPay() => _push(PayTrackerScreen(family: f));
+  void _openSchool() => _push(SchoolScreen(family: f));
   void _openItem(CalItem item) {
     final doc = item.document;
     _push(doc != null ? VaultDocumentScreen(family: f, docId: doc.id) : EventDetailScreen(family: f, item: item));
@@ -107,6 +109,14 @@ class _MainShellState extends State<MainShell> {
                 subtitle: 'With daily times and who gives it',
                 onTap: () => Navigator.of(sheet).pop('medicine'),
               ),
+              if (f.kids.isNotEmpty)
+                MenuRow(
+                  icon: Icons.school_outlined,
+                  color: FamliqColors.teal,
+                  title: 'Add to School',
+                  subtitle: 'Homework, an exam, a slip to sign',
+                  onTap: () => Navigator.of(sheet).pop('school'),
+                ),
               if (f.canSeePay)
                 MenuRow(
                   icon: Icons.account_balance_wallet_outlined,
@@ -161,6 +171,8 @@ class _MainShellState extends State<MainShell> {
         await openMedicineEditor(context, f);
       case 'payment':
         await startAddPayment(context, f);
+      case 'school':
+        await startAddSchool(context, f);
       case 'event':
         await _addEvent();
       case 'assign':
@@ -189,6 +201,7 @@ class _MainShellState extends State<MainShell> {
             onOpenHealth: _openHealth,
             onOpenVault: () => setState(() => _tab = 2),
             onOpenPay: _openPay,
+            onOpenSchool: _openSchool,
           ),
           FamilyTab(
             family: f,
@@ -197,6 +210,7 @@ class _MainShellState extends State<MainShell> {
             onOpenCalendar: _openCalendar,
             onOpenHealth: _openHealth,
             onOpenPay: _openPay,
+            onOpenSchool: _openSchool,
           ),
           VaultTab(family: f),
           MoreTab(family: f, theme: widget.theme, onOpenNotifications: _openNotifications),

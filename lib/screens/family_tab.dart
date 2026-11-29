@@ -17,6 +17,7 @@ class FamilyTab extends StatelessWidget {
     required this.onOpenCalendar,
     required this.onOpenHealth,
     required this.onOpenPay,
+    required this.onOpenSchool,
   });
   final FamilyController family;
   final VoidCallback onOpenMembers;
@@ -24,6 +25,7 @@ class FamilyTab extends StatelessWidget {
   final VoidCallback onOpenCalendar;
   final VoidCallback onOpenHealth;
   final VoidCallback onOpenPay;
+  final VoidCallback onOpenSchool;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -64,6 +66,14 @@ class FamilyTab extends StatelessWidget {
                       subtitle: 'Medicines, visits, vaccinations',
                       onTap: onOpenHealth,
                     ),
+                    if (family.kids.isNotEmpty)
+                      MenuRow(
+                        icon: Icons.school_outlined,
+                        color: FamliqColors.teal,
+                        title: 'School',
+                        subtitle: _schoolSummary(),
+                        onTap: onOpenSchool,
+                      ),
                     if (family.canSeePay)
                       MenuRow(
                         icon: Icons.account_balance_wallet_outlined,
@@ -93,6 +103,12 @@ class FamilyTab extends StatelessWidget {
           );
         },
       );
+
+  String _schoolSummary() {
+    final alerts = family.schoolAlerts().length;
+    if (alerts > 0) return '$alerts ${alerts == 1 ? 'thing needs' : 'things need'} you';
+    return family.hasSchool ? 'Homework, exams and notes' : 'Homework, exams, slips to sign';
+  }
 
   String _paySummary() {
     if (family.payItems.isEmpty) return 'Bills, rent and installments';
