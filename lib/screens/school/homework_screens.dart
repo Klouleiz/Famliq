@@ -352,7 +352,7 @@ class _HomeworkEditorState extends State<HomeworkEditor> {
           MenuRow(
             icon: Icons.timer_outlined,
             color: FamliqColors.teal,
-            title: 'About how long',
+            title: 'How long',
             value: _minutes == null ? 'Not sure' : '$_minutes min',
             onTap: _busy
                 ? null

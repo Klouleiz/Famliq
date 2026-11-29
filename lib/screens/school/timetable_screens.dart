@@ -404,8 +404,8 @@ class _TimetableEditorState extends State<TimetableEditor> {
           MenuRow(
             icon: Icons.event_repeat_outlined,
             color: FamliqColors.accent,
-            title: 'Add pick-ups to calendar',
-            subtitle: 'Every school day at the end time',
+            title: 'Pick-ups on calendar',
+            subtitle: 'Each school day',
             trailing: Switch(value: _pickups && _ends != null, onChanged: _busy || _ends == null ? null : (v) => setState(() => _pickups = v)),
           ),
         ]),
