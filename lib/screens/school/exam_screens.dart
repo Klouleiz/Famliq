@@ -149,11 +149,16 @@ class ExamScreen extends StatelessWidget {
                     Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                       Text('${(e.ready * 100).round()}%',
                           style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, letterSpacing: -1)),
-                      const Spacer(),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text('${e.prepDone} of ${e.prep.length} sessions',
-                            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text('${e.prepDone} of ${e.prep.length} sessions',
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
+                        ),
                       ),
                     ]),
                     const SizedBox(height: 8),
