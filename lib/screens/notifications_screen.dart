@@ -6,6 +6,7 @@ import '../data/pay.dart';
 import '../state/family_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'kids/kids_review.dart';
 import 'pay/pay_widgets.dart';
 import 'school/school_widgets.dart';
 
@@ -22,6 +23,7 @@ class _Item {
     this.pickup,
     this.payment,
     this.school,
+    this.open,
   });
   final bool needsYou;
   final IconData icon;
@@ -38,6 +40,9 @@ class _Item {
 
   /// Homework, an exam or a note from school (opens it).
   final Object? school;
+
+  /// Anything else that opens a screen (Kids reviews and requests).
+  final void Function(BuildContext context)? open;
 }
 
 /// ST1 — Notifications: what needs you, and what changed in the family.
@@ -118,6 +123,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         title: a.title,
         subtitle: a.subtitle,
         school: a.target,
+      ));
+    }
+    for (final r in f.kidsData.toReview()) {
+      final m = f.kidsData.mission(r.missionId);
+      items.add(_Item(
+        needsYou: true,
+        icon: Icons.photo_camera_outlined,
+        color: FamliqColors.accent,
+        title: '${f.kid(r.childId)?.name ?? 'A child'} sent a photo',
+        subtitle: '${m?.title ?? 'Mission'} · tap to review',
+        when: r.doneAt,
+        open: (context) => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => ReviewScreen(family: f, runId: r.id))),
+      ));
+    }
+    for (final q in f.kidsData.pending()) {
+      items.add(_Item(
+        needsYou: true,
+        icon: Icons.card_giftcard_rounded,
+        color: FamliqColors.warning,
+        title: '${f.kid(q.childId)?.name ?? 'A child'} asked for ${f.kidsData.reward(q.rewardId)?.title ?? 'a reward'}',
+        subtitle: '${q.cost} points · tap to answer',
+        when: q.createdAt,
+        open: (context) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RewardsScreen(family: f))),
       ));
     }
     for (final m in data.members) {
@@ -214,7 +242,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ? () => openPayDue(context, f, items[i].payment!)
                 : items[i].school != null
                     ? () => openSchoolTarget(context, f, items[i].school!)
-                    : null,
+                    : items[i].open != null
+                        ? () => items[i].open!(context)
+                        : null,
             borderRadius: BorderRadius.circular(24),
             child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),

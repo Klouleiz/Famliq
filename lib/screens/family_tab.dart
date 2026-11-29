@@ -18,6 +18,7 @@ class FamilyTab extends StatelessWidget {
     required this.onOpenHealth,
     required this.onOpenPay,
     required this.onOpenSchool,
+    this.onOpenKids,
   });
   final FamilyController family;
   final VoidCallback onOpenMembers;
@@ -26,6 +27,7 @@ class FamilyTab extends StatelessWidget {
   final VoidCallback onOpenHealth;
   final VoidCallback onOpenPay;
   final VoidCallback onOpenSchool;
+  final VoidCallback? onOpenKids;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -74,6 +76,14 @@ class FamilyTab extends StatelessWidget {
                         subtitle: _schoolSummary(),
                         onTap: onOpenSchool,
                       ),
+                    if (family.kids.isNotEmpty && onOpenKids != null)
+                      MenuRow(
+                        icon: Icons.emoji_events_outlined,
+                        color: FamliqColors.warning,
+                        title: 'Kids & missions',
+                        subtitle: _kidsSummary(),
+                        onTap: onOpenKids,
+                      ),
                     if (family.canSeePay)
                       MenuRow(
                         icon: Icons.account_balance_wallet_outlined,
@@ -103,6 +113,12 @@ class FamilyTab extends StatelessWidget {
           );
         },
       );
+
+  String _kidsSummary() {
+    final waiting = family.kidsWaiting;
+    if (waiting > 0) return '$waiting ${waiting == 1 ? 'thing needs' : 'things need'} you';
+    return family.kidsData.missions.isEmpty ? 'Missions, stars and rewards' : 'Missions, rewards, quiet time';
+  }
 
   String _schoolSummary() {
     final alerts = family.schoolAlerts().length;

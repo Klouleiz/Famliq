@@ -617,6 +617,11 @@ else:
         s2, b2, _ = rpc('challenge_checkin', {'p_challenge': chal, 'p_person': kid, 'p_on': today, 'p_done': True}, K['tok'])
         s3, b3, _ = rpc('challenge_checkin', {'p_challenge': chal, 'p_person': kid2, 'p_on': today, 'p_done': True}, K['tok'])
         check('family challenge: the kid checks in for themselves only', chal and s2 in (200, 204) and s3 >= 400, f'{s} {s2} {s3}')
+        s, b, _ = kinsert('school_homework', {'circle_id': fam, 'child_id': kid, 'title': 'E2E fractions', 'due_on': today, 'created_by': O['id']}, O['tok'])
+        s2, b2, _ = kinsert('school_homework', {'circle_id': fam, 'child_id': kid2, 'title': 'E2E spelling', 'due_on': today, 'created_by': O['id']}, O['tok'])
+        if s == 201:
+            s3, b3, _ = select(f'school_homework?select=title&circle_id=eq.{fam}', K['tok'])
+            check("kid device reads its own homework, not a sibling's", s3 == 200 and [h['title'] for h in b3] == ['E2E fractions'], f'{s3} {b3}')
         s, b, _ = rpc('remove_kid_device', {'p_user': K['id']}, O['tok'])
         s2, b2, _ = select(f'kid_missions?select=id&child_id=eq.{kid}', K['tok'])
         check('parent removes the device; it loses access', s in (200, 204) and b2 == [], f'{s} {b2}')

@@ -7,7 +7,7 @@ import '../widgets/common.dart';
 import 'help_screen.dart';
 import 'privacy_screen.dart';
 
-const famliqVersion = '0.8.0';
+const famliqVersion = '0.9.0';
 
 /// ST3 — Settings.
 class SettingsScreen extends StatelessWidget {

@@ -3,6 +3,7 @@
 library;
 
 import 'pay.dart';
+import 'kids.dart';
 import 'school.dart';
 
 export 'pay.dart' show PayItem, PayRecord, PaySettings;
@@ -279,11 +280,28 @@ class VaultDoc {
 
 /// A child in the family: no login of their own (Kids mode comes later).
 class FamilyChild {
-  const FamilyChild({required this.id, required this.name, this.bornOn, this.createdBy});
+  const FamilyChild({
+    required this.id,
+    required this.name,
+    this.bornOn,
+    this.createdBy,
+    this.mode = 'play',
+    this.proOn,
+    this.quiet = const {},
+  });
   final String id;
   final String name;
   final DateTime? bornOn;
   final String? createdBy;
+
+  /// Kids app look: 'play' (younger) or 'pro' (older); [proOn] schedules the move to Pro.
+  final String mode;
+  final DateTime? proOn;
+
+  /// Quiet time settings (KD23) as stored: lock, school/weekend [from, to], limit and break minutes.
+  final Map<String, dynamic> quiet;
+
+  bool isProOn(DateTime today) => mode == 'pro' || (proOn != null && !proOn!.isAfter(today));
 
   int? ageOn(DateTime today) {
     final b = bornOn;
@@ -298,6 +316,9 @@ class FamilyChild {
         name: (row['name'] as String?) ?? '',
         bornOn: _day(row['born_on']),
         createdBy: row['created_by'] as String?,
+        mode: (row['mode'] as String?) ?? 'play',
+        proOn: _day(row['pro_on']),
+        quiet: row['quiet'] is Map ? Map<String, dynamic>.from(row['quiet'] as Map) : const {},
       );
 }
 
@@ -459,6 +480,7 @@ class FamilySnapshot {
     this.exams = const [],
     this.timetables = const [],
     this.schoolNotes = const [],
+    this.kids = const KidsData(),
     this.clockOffset = Duration.zero,
   });
   final List<Pickup> pickups;
@@ -489,6 +511,9 @@ class FamilySnapshot {
   final List<Exam> exams;
   final List<Timetable> timetables;
   final List<SchoolNote> schoolNotes;
+
+  /// Kids: missions, points, rewards, cheers, challenges and kid devices.
+  final KidsData kids;
 
   FamilyChild? child(String id) {
     for (final c in children) {

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/famliq_api.dart';
 import 'data/models.dart';
+import 'screens/kids/kid_link.dart';
 import 'screens/name_screen.dart';
 import 'screens/shell.dart';
 import 'screens/start_family_screen.dart';
@@ -61,6 +62,8 @@ class AuthGate extends StatelessWidget {
         builder: (context, _) {
           final user = api.user;
           if (user == null) return WelcomeScreen(api: api);
+          // Email-less sign-ins are kid devices (ON16): link with a parent's code, then the kids app.
+          if (user.isAnonymous) return KidDeviceGate(key: ValueKey(user.id), api: api);
           // Keyed by user so switching accounts never shows the previous account's data.
           return FamilyGate(key: ValueKey(user.id), api: api, theme: theme);
         },
@@ -126,6 +129,7 @@ class _FamilyGateState extends State<FamilyGate> {
         } else {
           unawaited(_controller!.load());
         }
+        unawaited(_controller!.restoreKidsMode());
       } else {
         controller.updateFamilies(families, select: select);
       }
@@ -157,8 +161,27 @@ class _FamilyGateState extends State<FamilyGate> {
     if (families.isEmpty || controller == null) {
       return StartFamilyScreen(api: widget.api, onReady: (id) => _refresh(select: id));
     }
-    return MainShell(family: controller, theme: widget.theme);
+    return ValueListenableBuilder<String?>(
+      valueListenable: controller.kidsMode,
+      builder: (context, kid, _) {
+        if (kid == null) return MainShell(family: controller, theme: widget.theme);
+        // Kids mode stays on across restarts until a parent leaves it with the PIN.
+        if (controller.data == null) {
+          return ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => controller.data == null
+                ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+                : _kidsOrShell(controller, kid),
+          );
+        }
+        return _kidsOrShell(controller, kid);
+      },
+    );
   }
+
+  Widget _kidsOrShell(FamilyController controller, String kid) => controller.kid(kid) == null
+      ? MainShell(family: controller, theme: widget.theme)
+      : KidsModeView(key: ValueKey('kids-$kid'), family: controller, childId: kid);
 }
 
 class _MissingConfig extends StatelessWidget {

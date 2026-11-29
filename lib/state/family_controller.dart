@@ -7,6 +7,8 @@ import '../data/famliq_api.dart';
 import '../data/health.dart';
 import '../data/models.dart';
 import '../data/pay.dart';
+import '../data/kids.dart';
+import 'kid_session.dart';
 import '../data/school.dart';
 
 /// One place for the selected family and its data, shared by every tab and sub-page.
@@ -57,7 +59,7 @@ class FamilyController extends ChangeNotifier {
       .toList();
 
   /// Pickups to answer plus payments that need this adult (late or due soon).
-  int get needsMeCount => needsMe.length + paymentsForMe().length + schoolAlerts().length;
+  int get needsMeCount => needsMe.length + paymentsForMe().length + schoolAlerts().length + kidsWaiting;
 
   String nameFor(String id) => _data?.nameFor(id, ownerId: family.ownerId) ?? 'Family member';
   String labelFor(String id) =>
@@ -701,6 +703,124 @@ class FamilyController extends ChangeNotifier {
     }
     return out;
   }
+
+  // ── Kids ─────────────────────────────────────────────────────────────────
+
+  KidsData get kidsData => _data?.kids ?? const KidsData();
+  FamilyChild? kid(String id) => kids.where((k) => k.id == id).firstOrNull;
+
+  /// What waits for a parent: photos to review and reward requests.
+  int get kidsWaiting => kidsData.toReview().length + kidsData.pending().length;
+
+  Future<void> saveMission(KidMission m, {List<String>? forChildren}) async {
+    if (m.id.isEmpty) {
+      for (final child in forChildren ?? [m.childId]) {
+        await api.insertRow('kid_missions', KidMission(
+          id: '', childId: child, title: m.title, points: m.points, days: m.days, dueOn: m.dueOn, dueTime: m.dueTime,
+          needsPhoto: m.needsPhoto,
+        ).toRow(family.id, userId));
+      }
+    } else {
+      final row = m.toRow(family.id, userId)..remove('created_by');
+      await api.updateRow('kid_missions', m.id, row);
+    }
+    await load();
+  }
+
+  /// A parent ticks a mission off for the child (points land straight away).
+  Future<void> markMissionDone(KidMission m, DateTime day) async {
+    await api.kidMarkDone(m.id, day, byKid: false);
+    await load();
+  }
+
+  Future<void> deleteMission(KidMission m) async {
+    await api.deleteRow('kid_missions', m.id);
+    await load();
+  }
+
+  Future<void> saveReward(KidReward r) async {
+    if (r.id.isEmpty) {
+      await api.insertRow('kid_rewards', r.toRow(family.id, userId));
+    } else {
+      await api.updateRow('kid_rewards', r.id, r.toRow(family.id, userId)..remove('created_by'));
+    }
+    await load();
+  }
+
+  Future<void> deleteReward(KidReward r) async {
+    await api.deleteRow('kid_rewards', r.id);
+    await load();
+  }
+
+  Future<void> reviewRun(MissionRun r, {required bool approve, String? note, bool keepPoints = true}) async {
+    await api.reviewKidRun(r.id, approve: approve, note: note, keepPoints: keepPoints);
+    await load();
+  }
+
+  Future<void> decideRequest(RewardRequest q, bool approve) async {
+    await api.decideRewardRequest(q.id, approve);
+    await load();
+  }
+
+  Future<void> sendCheer(String childId, {String? badge, int points = 0, String? note}) async {
+    await api.sendKidCheer(childId, badge: badge, points: points, note: note);
+    await load();
+  }
+
+  Future<void> saveChallenge(FamilyChallenge c) async {
+    if (c.id.isEmpty) {
+      await api.insertRow('family_challenges', c.toRow(family.id, userId));
+    } else {
+      await api.updateRow('family_challenges', c.id, c.toRow(family.id, userId)..remove('created_by'));
+    }
+    await load();
+  }
+
+  Future<void> deleteChallenge(FamilyChallenge c) async {
+    await api.deleteRow('family_challenges', c.id);
+    await load();
+  }
+
+  Future<void> checkin(FamilyChallenge c, String personId, DateTime day, bool done) async {
+    await api.challengeCheckin(c.id, personId, day, done);
+    await load();
+  }
+
+  Future<void> saveKidSettings(FamilyChild c, {required String mode, DateTime? proOn, required QuietTime quiet, bool resetPoints = false}) async {
+    await api.saveKidSettings(c.id, mode: mode, proOn: proOn, quiet: quiet.toJson(), resetPoints: resetPoints);
+    await load();
+  }
+
+  Future<String> kidDeviceCode(String childId) => api.kidDeviceCode(childId);
+
+  Future<void> removeKidDevice(KidDevice d) async {
+    await api.removeKidDevice(d.userId);
+    await load();
+  }
+
+  /// Kids mode on this phone (KD, ON16): the child using the kids app, or null.
+  final ValueNotifier<String?> kidsMode = ValueNotifier<String?>(null);
+
+  Future<void> restoreKidsMode() async => kidsMode.value = await KidsModeStore.activeChild(userId, family.id);
+
+  Future<void> enterKidsMode(String childId) async {
+    await KidsModeStore.enter(userId, family.id, childId);
+    kidsMode.value = childId;
+  }
+
+  Future<void> exitKidsMode() async {
+    await KidsModeStore.exit(userId);
+    kidsMode.value = null;
+  }
+
+  @override
+  void dispose() {
+    kidsMode.dispose();
+    super.dispose();
+  }
+
+  final Map<String, Uint8List> _kidPhotos = {};
+  Future<Uint8List> kidPhoto(String path) async => _kidPhotos[path] ??= await api.downloadKidPhoto(path);
 
   // ── Vault ────────────────────────────────────────────────────────────────
 

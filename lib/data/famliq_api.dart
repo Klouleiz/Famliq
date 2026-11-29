@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
 import 'pay.dart';
+import 'kids.dart';
 import 'school.dart';
 
 /// Every read and write the pilot makes. Permission checks live in Postgres
@@ -123,6 +125,7 @@ class FamliqApi {
       _table('school_timetables', familyId),
       _table('school_notes', familyId, order: 'created_at'),
     ]);
+    final kids = await loadKids(familyId);
     final clock = await _clockOffset(familyId);
     final medicineIds = [for (final r in results[7]) r['id'] as String];
     final doses = await _doses(medicineIds);
@@ -145,6 +148,7 @@ class FamliqApi {
       exams: results[14].map(Exam.fromRow).toList(),
       timetables: results[15].map(Timetable.fromRow).toList(),
       schoolNotes: results[16].map(SchoolNote.fromRow).toList(),
+      kids: kids,
       clockOffset: clock,
     );
   }
@@ -273,6 +277,140 @@ class FamliqApi {
   Future<void> deleteVaccination(String id) async {
     await client.rpc('delete_vaccination', params: {'p_vaccination': id});
   }
+
+  // ── Kids (KD, KA, KP, ON16) ────────────────────────────────────────────────
+
+  /// Missions, points, rewards, cheers, challenges and devices: the whole family for an adult,
+  /// or just one child on a kid device (the server's row rules decide).
+  Future<KidsData> loadKids(String familyId) async {
+    final r = await Future.wait([
+      _table('kid_missions', familyId, order: 'created_at'),
+      _kidRuns(familyId),
+      _table('kid_points', familyId, order: 'created_at'),
+      _table('kid_rewards', familyId, order: 'cost'),
+      _table('kid_reward_requests', familyId, order: 'created_at'),
+      _table('kid_cheers', familyId, order: 'created_at'),
+      _table('family_challenges', familyId, order: 'starts_on'),
+      _table('challenge_checkins', familyId),
+      _table('kid_devices', familyId, order: 'created_at'),
+    ]);
+    return KidsData(
+      missions: r[0].map(KidMission.fromRow).toList(),
+      runs: r[1].map(MissionRun.fromRow).toList(),
+      points: r[2].map(PointEntry.fromRow).toList(),
+      rewards: r[3].map(KidReward.fromRow).toList(),
+      requests: r[4].map(RewardRequest.fromRow).toList(),
+      cheers: r[5].map(KidCheer.fromRow).toList(),
+      challenges: r[6].map(FamilyChallenge.fromRow).toList(),
+      checkins: r[7].map(Checkin.fromRow).toList(),
+      devices: r[8].map(KidDevice.fromRow).toList(),
+    );
+  }
+
+  /// Mission runs from the last 60 days.
+  Future<List<Map<String, dynamic>>> _kidRuns(String familyId) async {
+    final since = DateTime.now().toUtc().subtract(const Duration(days: 60));
+    try {
+      return await client.from('kid_mission_runs').select().eq('circle_id', familyId).gte('on_date', isoDate(since)).order('on_date');
+    } on PostgrestException catch (error) {
+      if (_missingOnServer(error)) return const [];
+      rethrow;
+    }
+  }
+
+  /// Kids Pro — the child's subjects, homework, exams and timetable (a kid device sees only its own).
+  Future<KidSchool> loadKidSchool(String familyId, String childId) async {
+    final r = await Future.wait<List<Map<String, dynamic>>>([
+      _table('school_subjects', familyId, order: 'created_at'),
+      _table('school_homework', familyId, order: 'due_on'),
+      _table('school_exams', familyId, order: 'exam_on'),
+      _table('school_timetables', familyId),
+    ]);
+    bool mine(Map<String, dynamic> row) => row['child_id'] == childId;
+    return KidSchool(
+      subjects: r[0].where(mine).map(SchoolSubject.fromRow).toList(),
+      homework: r[1].where(mine).map(Homework.fromRow).toList(),
+      exams: r[2].where(mine).map(Exam.fromRow).toList(),
+      timetable: r[3].where(mine).map(Timetable.fromRow).firstOrNull,
+    );
+  }
+
+  /// A kid device: who it belongs to, its family's names and the family clock (null when not linked).
+  Future<Map<String, dynamic>?> kidProfile() async {
+    final result = await client.rpc('famliq_kid_profile');
+    return result is Map ? Map<String, dynamic>.from(result) : null;
+  }
+
+  /// ON16 — this device signs in without an email, then links itself to a child with a parent's code.
+  Future<void> signInKidDevice() async {
+    if (client.auth.currentUser?.isAnonymous != true) await client.auth.signInAnonymously();
+  }
+
+  Future<Map<String, dynamic>> claimKidDevice(String code, String label) async {
+    final result = await client.rpc('claim_kid_device', params: {'p_code': code.trim(), 'p_label': label});
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<String> kidDeviceCode(String childId) async =>
+      await client.rpc('create_kid_device_code', params: {'p_child': childId}) as String;
+
+  Future<void> removeKidDevice(String userId) async {
+    await client.rpc('remove_kid_device', params: {'p_user': userId});
+  }
+
+  Future<void> kidMarkDone(String missionId, DateTime day, {String? photoPath, String? note, required bool byKid}) async {
+    await client.rpc('kid_mark_done', params: {
+      'p_mission': missionId,
+      'p_on': isoDate(day),
+      'p_photo': photoPath,
+      'p_note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+      'p_by_kid': byKid,
+    });
+  }
+
+  Future<void> reviewKidRun(String runId, {required bool approve, String? note, bool keepPoints = true}) async {
+    await client.rpc('review_kid_run', params: {'p_run': runId, 'p_approve': approve, 'p_note': note, 'p_keep_points': keepPoints});
+  }
+
+  Future<void> kidRequestReward(String rewardId, String childId) async {
+    await client.rpc('kid_request_reward', params: {'p_reward': rewardId, 'p_child': childId});
+  }
+
+  Future<void> decideRewardRequest(String requestId, bool approve) async {
+    await client.rpc('decide_reward_request', params: {'p_request': requestId, 'p_approve': approve});
+  }
+
+  Future<void> sendKidCheer(String childId, {String? badge, int points = 0, String? note}) async {
+    await client.rpc('send_kid_cheer', params: {'p_child': childId, 'p_badge': badge, 'p_points': points, 'p_note': note});
+  }
+
+  Future<void> markCheersSeen(String childId) async {
+    await client.rpc('mark_kid_cheers_seen', params: {'p_child': childId});
+  }
+
+  Future<void> challengeCheckin(String challengeId, String personId, DateTime day, bool done) async {
+    await client.rpc('challenge_checkin',
+        params: {'p_challenge': challengeId, 'p_person': personId, 'p_on': isoDate(day), 'p_done': done});
+  }
+
+  Future<void> saveKidSettings(String childId, {required String mode, DateTime? proOn, required Map<String, dynamic> quiet, bool resetPoints = false}) async {
+    await client.rpc('save_kid_settings', params: {
+      'p_child': childId,
+      'p_mode': mode,
+      'p_pro_on': proOn == null ? null : isoDate(proOn),
+      'p_quiet': quiet,
+      'p_reset_points': resetPoints,
+    });
+  }
+
+  Future<String> uploadKidPhoto(String familyId, String childId, Uint8List bytes, String mime) async {
+    final ext = mime.contains('png') ? 'png' : (mime.contains('webp') ? 'webp' : 'jpg');
+    final path = '$familyId/$childId/${DateTime.now().microsecondsSinceEpoch}-${math.Random.secure().nextInt(1 << 32)}.$ext';
+    await client.storage.from('kids').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime, upsert: false));
+    return path;
+  }
+
+  Future<Uint8List> downloadKidPhoto(String path) => client.storage.from('kids').download(path);
 
   // ── School (SC1–SC13): plain table writes, checked by the server's row rules ──
 

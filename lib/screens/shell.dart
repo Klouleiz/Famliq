@@ -14,6 +14,7 @@ import 'event_editor_screen.dart';
 import 'family_tab.dart';
 import 'health/health_screens.dart';
 import 'health/medicine_screens.dart';
+import 'kids/kids_parent.dart';
 import 'home_tab.dart';
 import 'members_screen.dart';
 import 'more_tab.dart';
@@ -48,6 +49,7 @@ class _MainShellState extends State<MainShell> {
   void _openHealth() => _push(HealthHomeScreen(family: f));
   void _openPay() => _push(PayTrackerScreen(family: f));
   void _openSchool() => _push(SchoolScreen(family: f));
+  void _openKids() => _push(KidsScreen(family: f));
   void _openItem(CalItem item) {
     final doc = item.document;
     _push(doc != null ? VaultDocumentScreen(family: f, docId: doc.id) : EventDetailScreen(family: f, item: item));
@@ -202,6 +204,7 @@ class _MainShellState extends State<MainShell> {
             onOpenVault: () => setState(() => _tab = 2),
             onOpenPay: _openPay,
             onOpenSchool: _openSchool,
+            onOpenKids: _openKids,
           ),
           FamilyTab(
             family: f,
@@ -211,6 +214,7 @@ class _MainShellState extends State<MainShell> {
             onOpenHealth: _openHealth,
             onOpenPay: _openPay,
             onOpenSchool: _openSchool,
+            onOpenKids: _openKids,
           ),
           VaultTab(family: f),
           MoreTab(family: f, theme: widget.theme, onOpenNotifications: _openNotifications),

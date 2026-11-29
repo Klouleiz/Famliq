@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/famliq_api.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'kids/kid_link.dart';
 import 'sign_in_screen.dart';
 
 /// ON2 — Welcome.
@@ -51,7 +52,13 @@ class WelcomeScreen extends StatelessWidget {
                 FilledButton(onPressed: () => open(AuthMode.create), child: const Text('Create a family account')),
                 const SizedBox(height: 12),
                 OutlinedButton(onPressed: () => open(AuthMode.signIn), child: const Text('I already have an account')),
-                const SizedBox(height: 14),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: () => startKidPhone(context, api),
+                  icon: const Icon(Icons.child_care_rounded, size: 20),
+                  label: const Text('This is my child’s phone'),
+                ),
+                const SizedBox(height: 6),
                 Text('Invited to a family? Create your account with the invited email, then join with your code.',
                     textAlign: TextAlign.center,
                     style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
