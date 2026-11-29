@@ -35,6 +35,7 @@ def call(method, url, body=None, headers=None):
         return e.code, parsed, dict(e.headers)
 
 def check(name, ok, detail=''):
+    ok = bool(ok)
     results.append(ok)
     print(('PASS  ' if ok else 'FAIL  ') + name + ('' if ok or not detail else f'   -> {detail}'))
 
