@@ -26,6 +26,10 @@ import 'package:famliq/screens/school/notes_screens.dart';
 import 'package:famliq/screens/school/school_screen.dart';
 import 'package:famliq/screens/school/timetable_screens.dart';
 import 'package:famliq/screens/shell.dart';
+import 'package:famliq/screens/name_screen.dart';
+import 'package:famliq/screens/sign_in_screen.dart';
+import 'package:famliq/screens/start_family_screen.dart';
+import 'package:famliq/screens/welcome_screen.dart';
 import 'package:famliq/screens/vault_details_screen.dart';
 import 'package:famliq/screens/vault_document_screen.dart';
 import 'package:famliq/screens/vault_folder_screen.dart';
@@ -173,4 +177,9 @@ void main() {
   testWidgets('62 trip permission', (t) => shot(t, '62-trip-permission', SchoolNoteScreen(family: previewFamily(), noteId: 'n1')));
   testWidgets('63 edit timetable', (t) => shot(t, '63-edit-timetable', TimetableEditor(family: previewFamily(), childId: 'k-rounza')));
   testWidgets('64 school dark', (t) => shot(t, '64-school-dark', SchoolScreen(family: previewFamily()), brightness: Brightness.dark));
+  testWidgets('65 welcome', (t) => shot(t, '65-welcome', WelcomeScreen(api: previewFamily().api)));
+  testWidgets('66 sign in', (t) => shot(t, '66-sign-in', SignInScreen(api: previewFamily().api, mode: AuthMode.signIn)));
+  testWidgets('67 create account', (t) => shot(t, '67-create-account', SignInScreen(api: previewFamily().api, mode: AuthMode.create)));
+  testWidgets('68 your name', (t) => shot(t, '68-your-name', NameScreen(api: previewFamily().api, onDone: () {})));
+  testWidgets('69 start a family', (t) => shot(t, '69-start-family', StartFamilyScreen(api: previewFamily().api, onReady: (_) {})));
 }
