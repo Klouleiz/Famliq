@@ -10,6 +10,13 @@ import 'package:famliq/screens/event_detail_screen.dart';
 import 'package:famliq/screens/event_editor_screen.dart';
 import 'package:famliq/screens/help_screen.dart';
 import 'package:famliq/screens/members_screen.dart';
+import 'package:famliq/screens/kids/kid_app.dart';
+import 'package:famliq/screens/kids/kid_link.dart';
+import 'package:famliq/screens/kids/kid_play.dart';
+import 'package:famliq/screens/kids/kid_pro.dart';
+import 'package:famliq/screens/kids/kids_forms.dart';
+import 'package:famliq/screens/kids/kids_parent.dart';
+import 'package:famliq/screens/kids/kids_review.dart';
 import 'package:famliq/screens/notifications_screen.dart';
 import 'package:famliq/screens/privacy_screen.dart';
 import 'package:famliq/screens/settings_screen.dart';
@@ -37,6 +44,7 @@ import 'package:famliq/screens/vault_renewals_screen.dart';
 import 'package:famliq/data/models.dart';
 import 'package:famliq/data/pay.dart';
 import 'package:famliq/state/app_settings.dart';
+import 'package:famliq/state/family_controller.dart';
 import 'package:famliq/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -182,4 +190,92 @@ void main() {
   testWidgets('67 create account', (t) => shot(t, '67-create-account', SignInScreen(api: previewFamily().api, mode: AuthMode.create)));
   testWidgets('68 your name', (t) => shot(t, '68-your-name', NameScreen(api: previewFamily().api, onDone: () {})));
   testWidgets('69 start a family', (t) => shot(t, '69-start-family', StartFamilyScreen(api: previewFamily().api, onReady: (_) {})));
+
+  // Kids (parent KD, Play KA, Pro KP, ON16)
+  FamilyController kf() => previewFamily(kids: true);
+  DateTime at(FamilyController f, int h, [int m = 0]) => f.familyToday().add(Duration(hours: h, minutes: m));
+  Widget play(FamilyController f, {int tab = 0, bool night = false}) => KidApp(
+      session: previewKidSession(f, 'k-rounza', now: at(f, night ? 22 : 16, 30), lock: night),
+      onGrownUp: (_) async {},
+      startTab: tab,
+      celebrate: false);
+  Widget pro(FamilyController f, {int tab = 0, bool night = false}) => KidApp(
+      session: previewKidSession(f, 'k-alward', now: at(f, night ? 22 : 16, 30), lock: night, schoolOf: 'k-rounza'),
+      onGrownUp: (_) async {},
+      startTab: tab,
+      celebrate: false);
+  testWidgets('70 kids', (t) => shot(t, '70-kids', KidsScreen(family: kf())));
+  testWidgets('71 kid detail', (t) => shot(t, '71-kid-detail', KidDetailScreen(family: kf(), childId: 'k-alward')));
+  testWidgets('72 new mission', (t) => shot(t, '72-new-mission', MissionEditor(family: kf(), childId: 'k-rounza')));
+  testWidgets('73 review photo', (t) => shot(t, '73-review', ReviewScreen(family: kf(), runId: 'r-a2')));
+  testWidgets('74 rewards', (t) => shot(t, '74-rewards', RewardsScreen(family: kf())));
+  testWidgets('75 new reward', (t) => shot(t, '75-new-reward', RewardEditor(family: kf())));
+  testWidgets('76 encourage', (t) => shot(t, '76-encourage', EncourageScreen(family: kf(), childId: 'k-alward')));
+  testWidgets('77 kid activity', (t) => shot(t, '77-kid-activity', KidActivityScreen(family: kf(), childId: 'k-alward')));
+  testWidgets('78 new challenge', (t) => shot(t, '78-new-challenge', ChallengeEditor(family: kf())));
+  testWidgets('79 challenge', (t) => shot(t, '79-challenge', ChallengeScreen(family: kf(), challengeId: 'ch1')));
+  testWidgets('80 quiet time', (t) => shot(t, '80-quiet-time', QuietTimeScreen(family: kf(), childId: 'k-rounza')));
+  testWidgets('81 move to pro', (t) => shot(t, '81-move-to-pro', MoveToProScreen(family: kf(), childId: 'k-rounza')));
+  testWidgets('82 kids empty', (t) => shot(t, '82-kids-empty', KidsScreen(family: previewFamily())));
+  testWidgets('83 kid phone', (t) => shot(t, '83-kid-phone', KidPhoneScreen(family: kf(), childId: 'k-alward')));
+  testWidgets('84 who is using', (t) => shot(t, '84-who-is-using', WhoIsUsingScreen(family: kf())));
+  testWidgets('85 link phone', (t) => shot(t, '85-link-phone', KidLinkScreen(api: kf().api, onLinked: () async {})));
+  testWidgets('86 parent pin', (t) => shot(t, '86-parent-pin', PinScreen(userId: 'u-sam', setting: true, childName: 'Rounza')));
+  testWidgets('87 play today', (t) => shot(t, '87-play-today', play(kf())));
+  testWidgets('88 play mission', (t) {
+    final f = kf();
+    return shot(t, '88-play-mission', MissionScreen(session: previewKidSession(f, 'k-rounza', now: at(f, 16, 30)), missionId: 'm1'));
+  });
+  testWidgets('89 play space', (t) => shot(t, '89-play-space', play(kf(), tab: 1)));
+  testWidgets('90 play rewards', (t) => shot(t, '90-play-rewards', play(kf(), tab: 2)));
+  testWidgets('91 play ask', (t) {
+    final f = kf();
+    final s = previewKidSession(f, 'k-rounza', now: at(f, 16, 30));
+    return shot(t, '91-play-ask', Scaffold(
+        body: Align(alignment: Alignment.bottomCenter, child: AskRewardSheet(session: s, reward: f.kidsData.reward('w2')!))));
+  });
+  testWidgets('92 play me', (t) => shot(t, '92-play-me', play(kf(), tab: 3)));
+  testWidgets('93 woohoo', (t) {
+    final f = kf();
+    return shot(t, '93-woohoo',
+        CelebrateScreen(session: previewKidSession(f, 'k-rounza', now: at(f, 16, 30)), points: 20, line: 'Sam loved your tidy room'));
+  });
+  testWidgets('94 all done', (t) {
+    final f = kf();
+    return shot(t, '94-all-done', AllDoneScreen(session: previewKidSession(f, 'k-rounza', now: at(f, 16, 30))));
+  });
+  testWidgets('95 meet hugi', (t) {
+    final f = kf();
+    return shot(t, '95-meet-hugi', MeetHugiScreen(session: previewKidSession(f, 'k-rounza', now: at(f, 16, 30))));
+  });
+  testWidgets('96 sent', (t) {
+    final f = kf();
+    return shot(t, '96-sent',
+        SentScreen(session: previewKidSession(f, 'k-rounza', now: at(f, 16, 30)), mission: f.kidsData.mission('m1')!));
+  });
+  testWidgets('97 family team', (t) {
+    final f = kf();
+    return shot(t, '97-family-team', TeamScreen(session: previewKidSession(f, 'k-rounza', now: at(f, 16, 30)), challengeId: 'ch1'));
+  });
+  testWidgets('98 goodnight', (t) => shot(t, '98-goodnight', play(kf(), night: true)));
+  testWidgets('99 play today dark', (t) => shot(t, '99-play-today-dark', play(kf()), brightness: Brightness.dark));
+  testWidgets('100 pro home', (t) => shot(t, '100-pro-home', pro(kf())));
+  testWidgets('101 pro school', (t) => shot(t, '101-pro-school', pro(kf(), tab: 1)));
+  testWidgets('102 pro space', (t) => shot(t, '102-pro-space', pro(kf(), tab: 2)));
+  testWidgets('103 pro me', (t) => shot(t, '103-pro-me', pro(kf(), tab: 3)));
+  testWidgets('104 pro level', (t) {
+    final f = kf();
+    return shot(t, '104-pro-level', LevelScreen(session: previewKidSession(f, 'k-alward', now: at(f, 16, 30))));
+  });
+  testWidgets('105 pro rewards', (t) {
+    final f = kf();
+    return shot(t, '105-pro-rewards', ProRewardsScreen(session: previewKidSession(f, 'k-alward', now: at(f, 16, 30))));
+  });
+  testWidgets('106 pro welcome', (t) {
+    final f = kf();
+    return shot(t, '106-pro-welcome', ProWelcomeScreen(session: previewKidSession(f, 'k-alward', now: at(f, 16, 30))));
+  });
+  testWidgets('107 wind-down', (t) => shot(t, '107-wind-down', pro(kf(), night: true)));
+  testWidgets('108 home with kids', (t) => shot(t, '108-home-kids', MainShell(family: kf(), theme: theme())));
+  testWidgets('109 family with kids', (t) => shot(t, '109-family-kids', MainShell(family: kf(), theme: theme(), initialTab: 1)));
 }

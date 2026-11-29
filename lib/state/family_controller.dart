@@ -821,6 +821,8 @@ class FamilyController extends ChangeNotifier {
 
   final Map<String, Uint8List> _kidPhotos = {};
   Future<Uint8List> kidPhoto(String path) async => _kidPhotos[path] ??= await api.downloadKidPhoto(path);
+  @visibleForTesting
+  void cacheKidPhoto(String path, Uint8List bytes) => _kidPhotos[path] = bytes;
 
   // ── Vault ────────────────────────────────────────────────────────────────
 

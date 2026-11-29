@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:famliq/data/famliq_api.dart';
+import 'package:famliq/data/kids.dart';
 import 'package:famliq/data/models.dart';
 import 'package:famliq/data/pay.dart';
 import 'package:famliq/data/school.dart';
 import 'package:famliq/state/family_controller.dart';
+import 'package:famliq/state/kid_session.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// A fictional family for widget tests and screen previews. Nothing here touches the network.
@@ -18,7 +20,8 @@ FamilyController previewFamily(
     bool health = true,
     bool pay = true,
     bool payHidden = false,
-    bool school = true}) {
+    bool school = true,
+    bool kids = false}) {
   final t = now ?? DateTime.now();
   final today = DateTime.utc(t.year, t.month, t.day);
   String wall(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
@@ -181,8 +184,14 @@ FamilyController previewFamily(
       ],
     ],
     children: [
-      if (health) FamilyChild(id: 'k-rounza', name: 'Rounza', bornOn: DateTime.utc(2018, 3, 4), createdBy: ownerId),
+      if (health)
+        FamilyChild(id: 'k-rounza', name: 'Rounza', bornOn: DateTime.utc(2018, 3, 4), createdBy: ownerId,
+            quiet: const {'lock': false, 'school': ['20:30', '07:00'], 'weekend': ['21:30', '08:00'], 'limit': 45, 'break': 20}),
+      if (kids)
+        FamilyChild(id: 'k-alward', name: 'Alward', bornOn: DateTime.utc(2015, 3, 2), createdBy: ownerId, mode: 'pro',
+            quiet: const {'lock': false, 'school': ['21:30', '06:30'], 'weekend': ['22:00', '08:00'], 'limit': 60, 'break': 30}),
     ],
+    kids: kids ? previewKidsData(today, t, ownerId) : const KidsData(),
     health: [
       if (health) ...[
         const HealthProfile(personId: 'k-rounza', bloodType: 'O+', heightCm: 128, weightKg: 26,
@@ -259,7 +268,112 @@ FamilyController previewFamily(
     data: data,
   );
   controller.cacheFile('fam-1/d1/front.png', previewCardPng);
+  controller.cacheKidPhoto('fam-1/k-alward/room.jpg', previewCardPng);
   return controller;
+}
+
+/// Kids data for the preview family: Rounza on Play (8), Alward on Pro (11).
+KidsData previewKidsData(DateTime today, DateTime t, String ownerId) {
+  DateTime at(int days, int h, int m) => today.subtract(Duration(days: days)).add(Duration(hours: h, minutes: m));
+  const every = [1, 2, 3, 4, 5, 6, 7];
+  final missions = [
+    const KidMission(id: 'm1', childId: 'k-rounza', title: 'Tidy your room', points: 20, days: every, needsPhoto: true),
+    const KidMission(id: 'm2', childId: 'k-rounza', title: 'Math homework', points: 20, days: every, dueTime: '19:00'),
+    KidMission(id: 'm3', childId: 'k-rounza', title: 'Draw a dinosaur', points: 5, dueOn: today),
+    const KidMission(id: 'm4', childId: 'k-rounza', title: 'Read 20 minutes', points: 15, days: every),
+    const KidMission(id: 'm5', childId: 'k-rounza', title: 'Make your bed', points: 10, days: every),
+    const KidMission(id: 'a1', childId: 'k-alward', title: 'Fractions worksheet', points: 40, days: every, dueTime: '18:00'),
+    const KidMission(id: 'a2', childId: 'k-alward', title: 'Tidy your room', points: 20, days: every, needsPhoto: true),
+    const KidMission(id: 'a3', childId: 'k-alward', title: 'Read 20 minutes', points: 15, days: every),
+    const KidMission(id: 'a4', childId: 'k-alward', title: 'Make your bed', points: 10, days: every),
+  ];
+  final runs = [
+    MissionRun(id: 'r-m4', missionId: 'm4', childId: 'k-rounza', onDate: today, status: RunStatus.approved, points: 15, doneAt: at(0, 16, 10)),
+    MissionRun(id: 'r-m5', missionId: 'm5', childId: 'k-rounza', onDate: today, status: RunStatus.approved, points: 10, doneAt: at(0, 7, 5)),
+    for (var i = 1; i <= 5; i++)
+      MissionRun(id: 'r-m5-$i', missionId: 'm5', childId: 'k-rounza', onDate: today.subtract(Duration(days: i)),
+          status: RunStatus.approved, points: 10, doneAt: at(i, 7, 20)),
+    MissionRun(id: 'r-a2', missionId: 'a2', childId: 'k-alward', onDate: today, status: RunStatus.review,
+        photoPath: 'fam-1/k-alward/room.jpg', kidNote: 'Done! Books are on the shelf too', doneAt: at(0, 17, 12)),
+    MissionRun(id: 'r-a3', missionId: 'a3', childId: 'k-alward', onDate: today, status: RunStatus.approved, points: 15, doneAt: at(0, 16, 10)),
+    MissionRun(id: 'r-a4', missionId: 'a4', childId: 'k-alward', onDate: today, status: RunStatus.approved, points: 10, doneAt: at(0, 7, 5)),
+    for (var i = 1; i <= 6; i++)
+      MissionRun(id: 'r-a4-$i', missionId: 'a4', childId: 'k-alward', onDate: today.subtract(Duration(days: i)),
+          status: RunStatus.approved, points: 10, doneAt: at(i, 7, 30)),
+  ];
+  final points = [
+    PointEntry(childId: 'k-rounza', delta: 480, reason: 'mission', createdAt: at(20, 18, 0)),
+    PointEntry(childId: 'k-rounza', delta: 15, reason: 'mission', ref: 'r-m4', createdAt: at(0, 16, 10)),
+    PointEntry(childId: 'k-rounza', delta: 10, reason: 'mission', ref: 'r-m5', createdAt: at(0, 7, 5)),
+    PointEntry(childId: 'k-rounza', delta: 50, reason: 'cheer', createdAt: at(3, 19, 0)),
+    PointEntry(childId: 'k-rounza', delta: -35, reason: 'reward', createdAt: at(8, 18, 0)),
+    PointEntry(childId: 'k-alward', delta: 640, reason: 'mission', createdAt: at(30, 18, 0)),
+    PointEntry(childId: 'k-alward', delta: 15, reason: 'mission', ref: 'r-a3', createdAt: at(0, 16, 10)),
+    PointEntry(childId: 'k-alward', delta: 10, reason: 'mission', ref: 'r-a4', createdAt: at(0, 7, 5)),
+    PointEntry(childId: 'k-alward', delta: 50, reason: 'cheer', createdAt: at(1, 20, 0)),
+    PointEntry(childId: 'k-alward', delta: -105, reason: 'reward', createdAt: at(10, 18, 0)),
+  ];
+  return KidsData(
+    missions: missions,
+    runs: runs,
+    points: points,
+    rewards: const [
+      KidReward(id: 'w1', title: '30 min tablet', icon: 'phone', cost: 50),
+      KidReward(id: 'w2', title: 'Pick dinner', icon: 'star', cost: 80),
+      KidReward(id: 'w3', title: 'Stay up late', icon: 'moon', cost: 100),
+      KidReward(id: 'w4', title: 'Small toy', icon: 'gift', cost: 400),
+      KidReward(id: 'w5', title: 'New bike', icon: 'trophy', cost: 800, forIds: ['k-rounza']),
+      KidReward(id: 'w6', title: 'Football boots', icon: 'ticket', cost: 800, forIds: ['k-alward']),
+    ],
+    requests: [
+      RewardRequest(id: 'q1', rewardId: 'w1', childId: 'k-rounza', cost: 50, status: 'pending', createdAt: t.subtract(const Duration(minutes: 2))),
+      RewardRequest(id: 'q2', rewardId: 'w3', childId: 'k-alward', cost: 100, status: 'approved', createdAt: at(10, 18, 0)),
+    ],
+    cheers: [
+      KidCheer(id: 'c1', childId: 'k-alward', fromUser: 'u-maya', badge: 'hard_worker', points: 50,
+          note: 'Proud of how you prepared for the math exam this week. Keep it up, champ.', createdAt: at(1, 20, 0), seenAt: at(1, 20, 30)),
+      KidCheer(id: 'c2', childId: 'k-rounza', fromUser: ownerId, badge: 'helpful', points: 50,
+          note: 'Thanks for helping with dinner!', createdAt: at(3, 19, 0), seenAt: at(3, 19, 5)),
+    ],
+    challenges: [
+      FamilyChallenge(id: 'ch1', title: 'Everyone finishes their tasks', days: 5, startsOn: today.subtract(const Duration(days: 4)),
+          people: [ownerId, 'u-maya', 'k-rounza', 'k-alward'], reward: 'Movie night tonight'),
+    ],
+    checkins: [
+      for (var i = 0; i < 5; i++) ...[
+        Checkin(challengeId: 'ch1', personId: ownerId, onDate: today.subtract(Duration(days: i))),
+        Checkin(challengeId: 'ch1', personId: 'u-maya', onDate: today.subtract(Duration(days: i))),
+      ],
+      for (var i = 1; i < 5; i++) ...[
+        Checkin(challengeId: 'ch1', personId: 'k-rounza', onDate: today.subtract(Duration(days: i))),
+        Checkin(challengeId: 'ch1', personId: 'k-alward', onDate: today.subtract(Duration(days: i))),
+      ],
+    ],
+    devices: [KidDevice(userId: 'u-dev1', childId: 'k-alward', label: 'Alward’s tablet', lastSeen: t.subtract(const Duration(hours: 1)))],
+  );
+}
+
+/// The kids app for a preview child, at a fixed family time.
+KidSession previewKidSession(FamilyController f, String childId, {required DateTime now, bool lock = false, String? schoolOf}) {
+  final child = f.kid(childId)!;
+  final quiet = {...child.quiet, 'lock': lock};
+  return KidSession.preview(
+    api: f.api,
+    profile: KidProfile(
+      child: FamilyChild(id: child.id, name: child.name, bornOn: child.bornOn, mode: child.mode, proOn: child.proOn, quiet: quiet),
+      familyId: f.family.id,
+      familyName: f.family.name,
+      adults: const [KidPerson(id: 'u-sam', name: 'Sam'), KidPerson(id: 'u-maya', name: 'Maya')],
+      kids: [for (final k in f.kids) KidPerson(id: k.id, name: k.name, isChild: true)],
+    ),
+    data: f.kidsData,
+    school: KidSchool(
+      subjects: [for (final s in f.data!.subjects) if (s.childId == (schoolOf ?? childId)) s],
+      homework: [for (final h in f.data!.homework) if (h.childId == (schoolOf ?? childId)) h],
+      exams: [for (final e in f.data!.exams) if (e.childId == (schoolOf ?? childId)) e],
+    ),
+    fixedNow: now,
+  );
 }
 
 /// A 1×1 PNG standing in for a scanned card in previews.

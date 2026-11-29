@@ -78,7 +78,7 @@ class KidProfile {
 
 /// The kid app's state: on the child's own device, or in Kids mode on a parent's phone.
 class KidSession extends ChangeNotifier {
-  KidSession._({required this.api, required KidProfile profile, required this.onParentPhone, this.family, KidsData? data, KidSchool? school})
+  KidSession._({required this.api, required KidProfile profile, required this.onParentPhone, this.family, KidsData? data, KidSchool? school, this.fixedNow})
       : _profile = profile,
         _data = data ?? const KidsData(),
         _school = school ?? const KidSchool();
@@ -95,12 +95,16 @@ class KidSession extends ChangeNotifier {
 
   /// For previews and tests: everything given, nothing loaded.
   @visibleForTesting
-  factory KidSession.preview({required FamliqApi api, required KidProfile profile, required KidsData data, KidSchool? school, bool onParentPhone = false}) =>
-      KidSession._(api: api, profile: profile, onParentPhone: onParentPhone, data: data, school: school);
+  factory KidSession.preview(
+          {required FamliqApi api, required KidProfile profile, required KidsData data, KidSchool? school, bool onParentPhone = false, DateTime? fixedNow}) =>
+      KidSession._(api: api, profile: profile, onParentPhone: onParentPhone, data: data, school: school, fixedNow: fixedNow);
 
   final FamliqApi api;
   final bool onParentPhone;
   final FamilyController? family;
+
+  /// Previews and tests: a fixed family wall time.
+  final DateTime? fixedNow;
 
   KidProfile _profile;
   KidsData _data;
@@ -122,6 +126,7 @@ class KidSession extends ChangeNotifier {
   FamilyChild get child => _profile.child;
   String get name => child.name;
   DateTime now() {
+    if (fixedNow != null) return fixedNow!;
     final n = DateTime.now();
     return DateTime.utc(n.year, n.month, n.day, n.hour, n.minute, n.second).add(_profile.clockOffset);
   }
